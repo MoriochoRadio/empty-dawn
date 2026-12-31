@@ -4,14 +4,24 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>빈 새벽</title>
+<meta name="description" content="사람들이 거의 다 사라진 한국을 걷습니다. 실제 지도 위에서 이상한 것을 찾아 찍고, 마음에 드는 곳에서 지내는 브라우저 게임." />
+<meta name="theme-color" content="#101112" />
+<meta property="og:title" content="빈 새벽" />
+<meta property="og:description" content="사람들이 거의 다 사라진 한국을 걷습니다. 실제 지도 위에서 이상한 것을 찾아 찍고, 마음에 드는 곳에서 지내는 브라우저 게임." />
+<link rel="icon" href="./icon-a.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Do+Hyeon&family=Gowun+Batang:wght@400;700&family=IBM+Plex+Sans+KR:wght@400;500;600&family=Jua&display=swap" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@500;600;700&family=Black+Han+Sans&family=Do+Hyeon&family=Jua&family=Song+Myung&family=Gugi&family=Yeon+Sung&family=Nanum+Myeongjo:wght@700;800&display=swap" />
 <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="ui"></div>
-<script type="module" src="/src/main.js"></script>
+<script type="module">
+// 손가락으로만 쓰는 기기에서는 무거운 화면을 열지 않고 안내만 보인다.
+if (matchMedia("(any-pointer: fine)").matches || /[?&]go\b/.test(location.search)) import("/src/main.js");
+else document.body.classList.add("phone");
+</script>
+<div class="only-pc"><img src="./title-a.webp" alt="" /><h1>빈 새벽</h1><p>키보드와 마우스로 하는 게임입니다.<br />컴퓨터에서 이 주소를 열어 주세요.</p></div>
 </body>
 </html>

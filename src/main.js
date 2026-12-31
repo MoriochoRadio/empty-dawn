@@ -1,20 +1,22 @@
 import * as THREE from "three";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { CITYMATS } from "./kit/city.js";
+import { Stage, Sun, sunNow } from "./kit/stage.js";
+import { Lamps } from "./kit/light.js";
+import { groundMat } from "./kit/ground.js";
+import { K } from "./kit/core.js";
 import { World, TYPE_NAME } from "./world.js";
-import { U, groundMat } from "./materials.js";
-import { buildAtlas } from "./signs.js";
+import { U } from "./materials.js";
 import { makeSky, setSky, clock } from "./sky.js";
 import { makeInterior, decorate } from "./interior.js";
-import { Phenomena, personMesh, catMesh } from "./phenomena.js";
+import { Phenomena, personMesh, catMesh, warmPeople } from "./phenomena.js";
+import { pictureOf, hasThing, thing, THINGS } from "./kit/things.js";
 import { ITEMS, lootTable } from "./items.js";
-import { PLACES, PHENOMENA, dayPlan, PHONE_LINES, NPCS, VEND } from "./story.js";
+import { PLACES, PHENOMENA, dayPlan, PHONE_LINES, NPCS, VEND, FINALE, BUNG } from "./story.js";
+import { warmCrowd } from "./wonder.js";
 import { Sound } from "./audio.js";
 import { clamp, hash, rng, lerp } from "./util.js";
 import { buildUI } from "./ui.js";
+import { opts, onOpts } from "./opts.js";
 
 /** 게임 한 시간이 실제 몇 초인지. 하루가 20분이다. */
 const HOUR = 50;
@@ -22,42 +24,33 @@ const SAVE = "empty-dawn-v1";
 const $ = s => document.querySelector(s);
 
 const canvas = $("#c");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.28;
+const stage = new Stage(canvas), renderer = stage.r, fx = stage.post.f;
 const scene = new THREE.Scene();
 const inScene = new THREE.Scene();
-const cam = new THREE.PerspectiveCamera(68, 1, 0.12, 900);
-cam.rotation.order = "YXZ";
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
-const pass = new RenderPass(scene, cam);
-const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.5, 0.75, 0.86);
-const film = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uDim: { value: 0 }, uLid: { value: 0 } },
-  vertexShader: "varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}",
-  fragmentShader: `uniform sampler2D tDiffuse;uniform float uT,uDim,uLid;varying vec2 v;
-float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233))+uT)*43758.5453);}
-void main(){vec2 q=v-.5;float r=dot(q,q);vec2 o=q*r*.0055;
- vec3 c=vec3(texture2D(tDiffuse,v+o).r,texture2D(tDiffuse,v).g,texture2D(tDiffuse,v-o).b);
- c*=1.-r*(.75+uDim*1.7);c=mix(c,vec3(dot(c,vec3(.3,.59,.11))),uDim*.5);
- c+=(h(v*917.)-.5)*.032;
- float lid=smoothstep(uLid*.56,uLid*.56-.16,.5-abs(q.y)-.02*cos(q.x*3.))*step(.001,uLid);c*=1.-lid;
- gl_FragColor=vec4(c,1.);}`,
-});
-composer.addPass(pass);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
-composer.addPass(film);
+const cam = new THREE.PerspectiveCamera(62, 1, 0.1, 900);
+cam.rotation.order = "YXZ"; cam.layers.enable(1);
+const sun = new Sun(scene), inLamps = new Lamps(1.25);
+let view = scene;
+/** 눈꺼풀(0 뜸 ~ 1 감음)은 화면 위에 덮은 그림으로 처리한다 */
+const lidEl = document.createElement("div"); lidEl.className = "lids"; lidEl.innerHTML = "<i></i><i></i>"; document.body.append(lidEl);
+const lid = v => { lidEl.style.display = v > 0.001 ? "" : "none"; lidEl.style.setProperty("--l", v); };
+lid(0);
+let dim = 0;
 
 const sky = makeSky();
 scene.add(sky);
+/** 만들어 둔 칸 바깥의 먼 땅 */
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2), groundMat);
-ground.renderOrder = -5;
+ground.geometry.setAttribute("aS", new THREE.Float32BufferAttribute(new Float32Array(12).fill(-1), 3));
+ground.position.y = -0.06; ground.layers.set(1); ground.renderOrder = -5; ground.receiveShadow = true;
 scene.add(ground);
 const world = new World(scene);
 const phen = new Phenomena(scene, world);
-const sound = new Sound();
+const sound = new Sound(); phen.snow.onStep = d => sound.step2(d);
+phen.ball.onKick = v => { const k = Math.min(1, 0.35 + v * 0.12); sound.burst(150, 0.16, 0.3 * k, "lowpass"); sound.burst(1100, 0.04, 0.05 * k); };
+phen.ball.onBack = async () => { if (S?.ball || talk || mode !== "street") return; S.ball = 1; talk = true; await say(["공이 발밑으로 돌아왔다. 찬 사람을 기억하는 모양이다."]); talk = null; };
 const ui = buildUI($("#ui"));
+ui.pictures(pictureOf);
 
 const me = { x: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, bob: 0, bike: false, eye: 1.62 };
 let S = null;
@@ -80,16 +73,13 @@ function save() {
 const load = () => { try { const s = JSON.parse(localStorage.getItem(SAVE)); return s?.v === 1 && s.pos ? s : null; } catch { return null; } };
 
 function resize() {
-  const w = innerWidth, h = innerHeight, r = Math.min(devicePixelRatio, 1.5) * quality;
-  renderer.setPixelRatio(r);
-  renderer.setSize(w, h, false);
-  composer.setPixelRatio(r);
-  composer.setSize(w, h);
+  const w = innerWidth, h = innerHeight;
+  stage.size(w, h, devicePixelRatio);
   cam.aspect = w / h;
   cam.updateProjectionMatrix();
 }
-let quality = 1;
 addEventListener("resize", resize);
+onOpts((o, k) => { sound.set(o); if (!k || k === "gfx") { stage.grade(o.gfx); resize(); } });
 
 const say = async (lines, who = "") => { for (const l of lines) await ui.say(l, who); ui.say(""); };
 const tip = (id, text) => { if (S.tips[id]) return; S.tips[id] = 1; ui.toast(text, 6500); };
@@ -97,23 +87,24 @@ const tip = (id, text) => { if (S.tips[id]) return; S.tips[id] = 1; ui.toast(tex
 async function waitWorld(ms = 25000) {
   const end = performance.now() + ms;
   while (performance.now() < end) {
-    const left = world.update(me.x, me.z, 3);
+    const left = world.update(me.x, me.z, 60);
     if (!left) return true;
     if (world.live.size > 8 && performance.now() > end - ms + 9000) return true;
+    if (world.error && !world.live.size && performance.now() > end - ms + 6500) return false; // 다시 받아 봐도 한 장도 안 온다
     await new Promise(r => setTimeout(r, 16));
   }
   return world.live.size > 0;
 }
 
 /** 새 지역으로 옮긴다. */
-async function goRegion(lat, lon, yaw) {
+async function goRegion(lat, lon, yaw, here) {
   world.setRegion(lat, lon);
   phen.clear();
   if (npc) { scene.remove(npc.mesh); npc = null; }
   if (cat && S?.cat !== 2) { cat = null; phen.cat.visible = false; }
   Object.assign(me, { x: 0, z: 0, bike: false });
   if (!(await waitWorld())) throw world.error || new Error("지도를 받지 못했습니다.");
-  const p = yaw == null ? world.startPoint(0, 0) : world.roadPoint(0, 0, 0, 30, 0);
+  const p = here ? { x: 0, z: 0, yaw: 0 } : yaw == null ? world.startPoint(0, 0) : world.roadPoint(0, 0, 0, 30, 0);
   if (p) { me.x = p.x; me.z = p.z; if (yaw == null) me.yaw = p.yaw; }
   if (yaw != null) me.yaw = yaw;
   me.pitch = 0;
@@ -123,26 +114,22 @@ async function goRegion(lat, lon, yaw) {
 async function begin(place, saved) {
   if (mode !== "title") return;
   mode = "busy";
-  sound.start();
+  sound.start(); ui.title(false);
+  if (!ready) await ui.black(true, "");
+  await boot.done;
   S = saved || fresh(place);
-  ui.title(false);
-  await ui.black(true, saved ? "" : "지도를 펼치는 중");
+  // 첫 문장을 읽는 동안 지도를 펼친다. 지도가 늦으면 그때만 기다린다고 알린다.
+  let cut = false; const tale = async () => { await ui.black(true, "어느 새벽,<br>사람들이 거의 다 사라졌습니다."); await wait(3400); if (cut) return; await ui.black(true, "불은 켜 두고 갔습니다."); await wait(2400); };
   try {
-    if (saved) await goRegion(saved.pos.lat, saved.pos.lon, saved.pos.yaw);
-    else await goRegion(place.lat, place.lon);
+    if (saved) { await ui.black(true, ""); await goRegion(saved.pos.lat, saved.pos.lon, saved.pos.yaw); }
+    else { let here = false; const go = goRegion(place.lat, place.lon, null, place.here).then(() => { here = true; }), told = tale(); await Promise.race([go, told]); await told; if (!here) await ui.black(true, "지도를 펼치는 중"); await go; }
   } catch (e) {
-    mode = "title";
+    cut = true; mode = "title";
     ui.black(false);
     ui.title(true);
     return ui.titleMessage(`${e.message} 인터넷 연결을 확인하고 다시 골라 주세요.`);
   }
-  if (!saved) {
-    await ui.black(true, "어느 새벽,<br>사람들이 거의 다 사라졌습니다.");
-    await wait(3400);
-    await ui.black(true, "불은 켜 두고 갔습니다.");
-    await wait(2400);
-  }
-  film.uniforms.uLid.value = 1;
+  lid(1);
   mode = "street";
   lock();
   ui.black(false);
@@ -154,7 +141,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 function lids(a, b, ms) {
   const t0 = performance.now();
   return new Promise(done => {
-    const f = () => { const t = clamp((performance.now() - t0) / ms, 0, 1); film.uniforms.uLid.value = lerp(a, b, t * t * (3 - 2 * t)); t < 1 ? requestAnimationFrame(f) : done(); };
+    const f = () => { const t = clamp((performance.now() - t0) / ms, 0, 1); lid(lerp(a, b, t * t * (3 - 2 * t))); t < 1 ? requestAnimationFrame(f) : done(); };
     f();
   });
 }
@@ -165,13 +152,51 @@ function planNow() {
   const out = [];
   for (const d of [S.day - 1, S.day]) {
     if (d < 0) continue;
-    const plan = dayPlan(d, rng(`${S.place.id || S.place.name}-${d}`)), h = S.hour + (S.day - d) * 24;
+    const want = ((S.want ||= {})[d] ||= Object.keys(PHENOMENA).filter(k => !S.found[k]));
+    const plan = dayPlan(d, rng(`${S.place.id || S.place.name}-${d}`), want), h = S.hour + (S.day - d) * 24;
     plan.forEach((e, i) => out.push({ ...e, h, key: `${d}.${i}` }));
+  }
+  if (S.fin != null) {
+    const h = S.hour + (S.day - S.fin) * 24;
+    out.push({ id: "whale", from: 4.7, to: 6.5, h, key: "2.3" }, { id: "all", from: 4.76, to: 6.5, at: 4.72, alert: FINALE.now, h, key: `fin${S.fin}` });
   }
   return out;
 }
+/* ---------- 마지막 새벽 ---------- */
+let blinking = false, finT = 0, crowdOk = null;
+/** 모인 사람들은 뒤에서 미리 빚어 둔다. 다 되기 전에는 나타나지 않는다. */
+const readyCrowd = () => (crowdOk ||= warmCrowd().then(() => (crowdOk = true)));
+/** 나머지를 모두 찍었으면 다음 새벽을 예약한다. */
+function checkFinale() {
+  if (S.end || S.fin != null || Object.keys(PHENOMENA).some(k => k !== "all" && !S.found[k])) return;
+  S.fin = S.hour < 3.7 ? S.day : S.day + 1;
+  readyCrowd();
+  setTimeout(() => { ui.alert(FINALE.call, clock(S.hour)); sound.alert(); }, 7500);
+}
+function finale(dt, now) {
+  if (S.fin == null) return;
+  if (crowdOk !== true) { readyCrowd(); delete now.all; }
+  const h = S.hour + (S.day - S.fin) * 24;
+  if (now.all && !active.all && !blinking && mode === "street") { blinking = true; lids(0, 1, 240).then(() => { blinking = "open"; setTimeout(() => lids(1, 0, 900).then(() => (blinking = false)), 160); }); }
+  if (blinking === true) delete now.all;
+  if (now.all && mode === "street") { finT += dt; if (finT > 9) tip("finshot", "<kbd>F</kbd>를 눌러 이 장면을 남기세요."); }
+  if (S.found.all && mode === "street" && !panel && !shooting && ((S.shotAll += dt) > 26 || h >= 6.42)) return ending();
+  if (h >= 6.5 && !S.found.all) { S.fin = S.day + 1; ui.alert(FINALE.again, clock(S.hour)); sound.alert(); finT = 0; }
+}
+async function ending() {
+  mode = "busy"; close(); ui.hud(false);
+  await lids(0, 1, 2200);
+  await ui.black(true, "해가 뜨자 사람들은<br>아무 일 없었다는 듯 출근했다."); lid(0);
+  await wait(3600);
+  await ui.black(true, "사진만 남았다."); await wait(2000);
+  await ui.film(Object.keys(PHENOMENA).filter(k => S.found[k]).sort((a, b) => (S.found[a].t || 0) - (S.found[b].t || 0)).map(k => ({ img: S.found[k].img, name: PHENOMENA[k].name, place: S.found[k].place })), S.day + 1);
+  S.fin = null; S.end = 1; S.day++; S.hour = 4.733; S.full = Math.max(S.full, 60); S.warm = Math.max(S.warm, 60); S.rest = Math.max(S.rest, 70);
+  active = {}; phen.set("all", 0); phen.set("whale", 0);
+  await ui.black(true, "다음 새벽,<br>거리는 다시 비어 있었다."); await wait(3400);
+  lid(1); mode = "street"; ui.black(false); ui.hud(true); save(); lids(1, 0, 3200);
+}
 let active = {};
-function runDay() {
+function runDay(dt) {
   const now = {};
   for (const e of planNow()) {
     if (e.alert && e.h >= e.at && !S.alerts[e.key]) {
@@ -181,6 +206,7 @@ function runDay() {
     }
     if (e.id && e.h >= e.from && e.h < e.to) now[e.id] = { q: (e.h - e.from) / (e.to - e.from), last: e.key === "2.3" };
   }
+  finale(dt, now); if (mode === "busy") return;
   for (const id of new Set([...Object.keys(active), ...Object.keys(now)])) if (id !== "moon2") phen.set(id, now[id] ? (now[id].last ? 2 : 1) : 0);
   active = now;
 }
@@ -191,6 +217,9 @@ function passTime(h) {
   while (S.hour >= 24) { S.hour -= 24; S.day++; }
 }
 
+/** 수레는 저녁에 나와 새벽에 들어간다. 그 하룻밤을 한 번으로 센다. */
+const bungDay = () => (S.hour < 12 ? S.day - 1 : S.day);
+
 /* ---------- 거리 ---------- */
 function streetActs() {
   const out = [];
@@ -198,13 +227,16 @@ function streetActs() {
   if (phen.door.visible) out.push({ kind: "gate", x: phen.door.position.x, z: phen.door.position.z, r: 2.4 });
   if (phen.busState?.here) out.push({ kind: "board", x: phen.bus.position.x, z: phen.bus.position.z, r: 6 });
   if (npc) out.push({ kind: "npc", x: npc.mesh.position.x, z: npc.mesh.position.z, r: 2.6 });
+  if (phen.cart.o.visible) out.push({ kind: "cart", x: phen.cart.x, z: phen.cart.z, r: 2.9 });
+  if (phen.crowd.o.visible) { const m = phen.crowd.near(me.x, me.z); if (m) out.push({ kind: "one", m, x: m.position.x, z: m.position.z, r: 2.2 }); }
   if (cat?.shown) out.push({ kind: "cat", x: phen.cat.position.x, z: phen.cat.position.z, r: 2.2 });
   return out;
 }
 const isBase = id => S.bases.find(b => b.id === id);
 function label(a) {
+  if (a.item) return `${ITEMS[a.item].name} 집기`;
   switch (a.kind) {
-    case "door": return isBase(a.b.id) ? `${TYPE_NAME[a.b.type]} · 내 거점에 들어가기` : `${TYPE_NAME[a.b.type]}에 들어가기`;
+    case "door": return isBase(a.b.id) ? `${placeName(a.b)} · 내 거점에 들어가기` : `${placeName(a.b)}에 들어가기`;
     case "stop": return phen.busState ? "" : "버스 기다리기";
     case "board": return "버스 타기";
     case "vending": return "자판기 눌러 보기";
@@ -213,6 +245,8 @@ function label(a) {
     case "subway": return `${a.name ? `${a.name} ` : ""}지하철역으로 내려가기`;
     case "gate": return "문 열어 보기";
     case "npc": return `${npc.def.who}에게 말 걸기`;
+    case "cart": return S.tips[`bung-${bungDay()}`] ? "수레 앞에서 불 쬐기" : "붕어빵 받기";
+    case "one": return "말 걸기";
     case "cat": return S.cat === 2 ? "쓰다듬기" : S.bag.includes("tuna") ? "참치캔 주기" : "가만히 앉아 보기";
     default: return a.label || "";
   }
@@ -245,7 +279,7 @@ function give(k) {
   S.bag.push(k);
   sound.pick();
   const it = ITEMS[k];
-  ui.toast(`<b>${it.name}</b> · ${it.note}`, 4200);
+  ui.got(k, it);
   if (it.decor) tip("decor", "거점에 놓을 수 있는 물건입니다. 마음에 드는 건물 안에서 <kbd>B</kbd>를 눌러 보세요.");
   else if (it.full || it.warm) tip("bag", "<kbd>Tab</kbd>을 눌러 가방에서 먹거나 쓸 수 있습니다.");
   return true;
@@ -286,6 +320,16 @@ async function interact() {
       talk = null;
       return;
     }
+    case "cart": {
+      const k = `bung-${bungDay()}`;
+      if (S.tips[k]) { S.warm = Math.min(100, S.warm + 12); return ui.toast("틀 위로 손을 내밀었다. 손끝부터 따뜻해졌다."); }
+      talk = true; S.bung = (S.bung || 0) + 1;
+      await say(BUNG[(S.bung - 1) % BUNG.length], "붕어빵 굽는 사람");
+      if (give("bungeo")) S.tips[k] = 1;
+      talk = null;
+      return;
+    }
+    case "one": { talk = true; await say([a.m.userData.line]); talk = null; return; }
     case "cat": {
       sound.pluck(1568, sound.ctx?.currentTime || 0, 0.05);
       if (S.cat === 2) { S.rest = Math.min(100, S.rest + 3); return ui.toast("골골거린다."); }
@@ -298,9 +342,9 @@ async function interact() {
     case "loot": {
       const l = looted(room.id);
       if (l.includes(a.i)) return ui.toast("더는 없다.");
-      const r = rng(`${room.id}-${a.i}`), t = lootTable(room.type), k = r.pick(t);
-      if (r() < 0.12) { l.push(a.i); return ui.toast(r.pick(["비어 있다. 방금까지 누가 쓴 것처럼 따뜻하다.", "메모만 한 장. “다녀올게.”", "아무것도 없다. 대신 노랫소리가 났다."])); }
-      if (give(k)) { l.push(a.i); if (ITEMS[k].odd && !S.odd.includes(k)) S.odd.push(k); }
+      const { r, k, empty } = lootOf(a);
+      if (empty) { l.push(a.i); return ui.toast(r.pick(["비어 있다. 방금까지 누가 쓴 것처럼 따뜻하다.", "메모만 한 장. “다녀올게.”", "아무것도 없다. 대신 노랫소리가 났다."])); }
+      if (give(k)) { l.push(a.i); a.item = null; const o = room.seen?.get(a.i); if (o) { room.group.remove(o); room.dirty = true; } if (ITEMS[k].odd && !S.odd.includes(k)) S.odd.push(k); }
       return;
     }
     case "sleep": return openSleep();
@@ -308,28 +352,34 @@ async function interact() {
 }
 
 /* ---------- 건물 안 ---------- */
+let roomHour = -9;
+/** 찾는 곳마다 무엇이 나오는지. 같은 건물 같은 자리는 늘 같다. */
+function lootOf(a) { const r = rng(`${room.id}-${a.i}`), k = r.pick(lootTable(room.type)); return { r, k, empty: r() < 0.12 }; }
+const placeName = b => b.loc && (b.loc.k === "a" ? [b.loc.name, b.loc.dong && `${b.loc.dong}동`].filter(Boolean).join(" ") : b.loc.shops.length === 1 && b.shop ? b.loc.shops[0].name : b.loc.name) || (b.hanok ? (b.type === "eat" ? "찻집" : "한옥") : TYPE_NAME[b.type]);
 async function enter(type, id, b, back, name) {
   if (mode !== "street") return;
   mode = "busy";
   sound.door();
   await ui.black(true);
+  await Promise.race([roomsReady, wait(9000)]);
   me.bike = false;
-  room = makeInterior(type, id, b, name || TYPE_NAME[type]);
+  room = makeInterior(type, id, b, name || (b ? placeName(b) : TYPE_NAME[type]));
   room.id = id;
   room.back = back;
   while (inScene.children.length) inScene.remove(inScene.children[0]);
   inScene.add(room.group);
-  const f = new THREE.Color(room.fog);
-  inScene.fog = new THREE.FogExp2(f, room.fogDens);
-  inScene.background = f;
   const base = isBase(id);
   if (base) decorate(room, base.decor);
-  if (S.cat === 2 && room.slots.length) { const c = catMesh(); c.material = room.group.children.find(m => m.isMesh)?.material || c.material; c.position.set(room.slots[2][0] + 0.7, 0, room.slots[2][1]); room.group.add(c); }
+  if (S.cat === 2 && room.slots.length) { const c = catMesh(); c.position.set(room.slots[2][0] + 0.7, 0, room.slots[2][1]); room.group.add(c); }
+  // 눈에 보이는 물건은 실제로 놓아 둔다.
+  room.seen = new Map();
+  for (const a of room.act) if (a.kind === "loot" && room.items[a.i] && !looted(id).includes(a.i)) { const q = lootOf(a); if (q.empty) continue; const [x, y, z, r = 0] = room.items[a.i], o = thing(q.k); o.position.set(x, y, z); o.rotation.y = r; room.group.add(o); room.seen.set(a.i, o); a.item = q.k; }
+  roomHour = -9;
   me.x = room.door.x; me.z = room.door.z;
   // 문에서 방 안쪽을 보고 선다.
   const b2 = room.bounds, dx = me.x > b2.x1 - 0.6 ? -1 : me.x < b2.x0 + 0.6 ? 1 : 0, dz = dx ? 0 : me.z > 0 ? -1 : 1;
   me.x += dx * 1.1; me.z += dz * 1.1; me.yaw = Math.atan2(-dx, -dz); me.pitch = 0;
-  pass.scene = inScene;
+  view = inScene;
   mode = "room";
   S.last = { id, type, name: room.name };
   save();
@@ -346,7 +396,7 @@ async function leave(at) {
   const b = at || room.back;
   room.dispose(); room = null;
   me.x = b.x; me.z = b.z; me.yaw = b.yaw + Math.PI; me.pitch = 0;
-  pass.scene = scene;
+  view = scene;
   mode = "street";
   save();
   await ui.black(false);
@@ -420,10 +470,10 @@ function travel(kind) {
     await ui.black(true, kind === "train" ? "열차가 물 위를 달리는 소리가 났다." : "창밖으로 아는 동네가 거꾸로 지나갔다.");
     if (kind !== "train") photoHint = null;
     S.place = p;
-    if (room) { room.dispose(); room = null; pass.scene = scene; }
+    if (room) { room.dispose(); room = null; view = scene; }
     passTime(1.5);
     const old = me.yaw;
-    try { await Promise.all([goRegion(p.lat, p.lon), wait(2600)]); } catch (e) { ui.toast(e.message); me.yaw = old; }
+    try { await Promise.all([goRegion(p.lat, p.lon, null, p.here), wait(2600)]); } catch (e) { ui.toast(e.message); me.yaw = old; }
     mode = "street";
     ui.black(false);
     save();
@@ -440,20 +490,23 @@ function shoot() {
     const v = new THREE.Vector3(a.x, 1.3, a.z);
     if (v.distanceTo(cam.position) < 14 && (v.project(cam), v.z < 1 && Math.abs(v.x) < 0.9 && Math.abs(v.y) < 0.95)) got.push("phone");
   }
-  composer.render();
-  const w = 640, h = 400, c = document.createElement("canvas");
+  draw();
+  const w = 880, h = 550, c = document.createElement("canvas");
   c.width = w; c.height = h;
   const sw = canvas.width, sh = canvas.height, k = Math.max(w / sw, h / sh);
   c.getContext("2d").drawImage(canvas, (w - sw * k) / 2, (h - sh * k) / 2, sw * k, sh * k);
   const url = c.toDataURL("image/jpeg", 0.8);
-  ui.flash();
+  ui.flash(); ui.lastShot(url);
   const news = got.filter(id => !S.found[id]);
   const place = `${S.place.name} · ${S.day + 1}일째 ${clock(S.hour)}`;
-  for (const id of got) S.found[id] = { img: url, place, day: S.found[id]?.day ?? S.day };
+  // 마지막 사진이 앞서 찍은 고래 사진을 덮지 않게 한다.
+  for (const id of got) if (!(got.includes("all") && id !== "all" && S.found[id])) S.found[id] = { img: url, place, day: S.found[id]?.day ?? S.day, t: S.found[id]?.t ?? S.day * 24 + S.hour };
+  if (got.includes("all")) S.shotAll = 0;
   const free = got.length ? null : url;
   if (free) S.free = [{ img: free, place }, ...(S.free || [])].slice(0, 6);
   if (news.length) { ui.toast(`<b>${PHENOMENA[news[0]].name}</b> · ${PHENOMENA[news[0]].text}`, 7000); tip("album", "찍은 것은 <kbd>J</kbd> 기록장에 남습니다."); }
   else ui.toast(got.length ? "사진을 새로 바꿔 두었습니다." : "평범한 사진 한 장.", 2200);
+  checkFinale();
   save();
 }
 
@@ -461,24 +514,26 @@ function shoot() {
 function open(id) { panel = id; ui.open(id); document.exitPointerLock?.(); keys.clear(); shooting = false; ui.finder(false); }
 function close() { if (!panel) return; panel = null; ui.open(null); if (mode !== "title") lock(); }
 ui.onClose(close);
-function openBag() {
+function openPause() { ui.pause({ out: () => { save(); location.reload(); } }); open("pause"); }
+document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement && !panel && (mode === "street" || mode === "room") && document.hasFocus() && !shooting) openPause(); });
+function openBag(sel) {
   ui.bag(S, ITEMS, {
     use(i) {
       const k = S.bag[i], it = ITEMS[k];
       S.full = Math.min(100, S.full + (it.full || 0)); S.warm = Math.min(100, S.warm + (it.warm || 0)); S.rest = Math.min(100, S.rest + (it.rest || 0));
-      S.bag.splice(i, 1); sound.pick(); openBag(); save();
+      S.bag.splice(i, 1); sound.pick(); openBag(k); save();
     },
-    drop(i) { S.bag.splice(i, 1); openBag(); save(); },
-  });
+    drop(i, k) { S.bag.splice(i, 1); openBag(k); save(); },
+  }, typeof sel === "string" ? sel : undefined);
   open("bag");
 }
 
 addEventListener("keydown", e => {
-  if (mode === "title" || e.target.tagName === "INPUT") return;
+  if (mode === "title" || e.target.tagName === "INPUT" && e.target.type !== "range") return;
   if (["Tab", "Space"].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
-  if (e.code === "Escape" || (panel && ["Tab", "KeyJ", "KeyM", "KeyB", "KeyE"].includes(e.code))) { if (shooting) { shooting = false; ui.finder(false); } return close(); }
+  if (e.code === "Escape" || (panel && ["Tab", "KeyJ", "KeyM", "KeyB", "KeyE"].includes(e.code))) { if (shooting) { shooting = false; ui.finder(false); return; } if (panel) return close(); if (mode === "street" || mode === "room") return openPause(); return; }
   if (talk && (e.code === "KeyE" || e.code === "Space")) return ui.next();
   if (panel || (mode !== "street" && mode !== "room")) return;
   if (e.code === "KeyE") interact();
@@ -503,7 +558,7 @@ canvas.addEventListener("mousedown", () => {
 addEventListener("mouseup", () => (drag = false));
 addEventListener("mousemove", e => {
   if (panel || mode === "title" || (document.pointerLockElement !== canvas && !drag)) return;
-  const k = shooting ? 0.0011 : 0.0021;
+  const k = (shooting ? 0.0011 : 0.0021) * (opts.sens / 100);
   me.yaw -= clamp(e.movementX, -120, 120) * k;
   me.pitch = clamp(me.pitch - clamp(e.movementY, -120, 120) * k, -1.45, 1.5);
 });
@@ -524,11 +579,11 @@ function move(dt) {
   const k = 1 - Math.exp(-dt * (me.bike ? 2.2 : 9));
   me.vx += (tx - me.vx) * k; me.vz += (tz - me.vz) * k;
   const n = Math.max(1, Math.ceil((Math.hypot(me.vx, me.vz) * dt) / 0.25));
-  for (let i = 0; i < n; i++) { me.x += (me.vx * dt) / n; me.z += (me.vz * dt) / n; mode === "room" ? room.collide(me) : world.collide(me); }
+  for (let i = 0; i < n; i++) { me.x += (me.vx * dt) / n; me.z += (me.vz * dt) / n; if (mode === "room") room.collide(me); else { phen.collide(me); world.collide(me); } }
   const v = Math.hypot(me.vx, me.vz);
-  if (!me.bike) { me.bob += v * dt; foot += v * dt; if (foot > (run ? 1.9 : 1.35)) { foot = 0; sound.foot(mode === "room" ? room.wet : wet); } }
+  if (!me.bike) { me.bob += v * dt; foot += v * dt; if (foot > (run ? 1.9 : 1.35)) { foot = 0; sound.foot(mode === "room" ? room.wet : phen.snow.k > 0.4 ? "snow" : wet); } }
 }
-let wet = false, slow = 0;
+let wet = false, slow = 0; const seaD = Array(8).fill(200);
 
 function stats(dt) {
   const h = dt / HOUR;
@@ -538,7 +593,7 @@ function stats(dt) {
   if (mode === "room") S.warm = Math.min(100, S.warm + h * (room.warm ? 85 : 26));
   else { const n = U.uNight.value; S.warm = clamp(S.warm + h * (n > 0.5 ? -7 : S.hour > 9 && S.hour < 17 ? 3 : -2.5), 0, 100); }
   const m = Math.min(S.full, S.warm, S.rest);
-  film.uniforms.uDim.value += ((m < 14 ? 1 - m / 14 : 0) - film.uniforms.uDim.value) * Math.min(1, dt);
+  dim += ((m < 14 ? 1 - m / 14 : 0) - dim) * Math.min(1, dt);
   if (m <= 0) faint();
   if (m < 20) tip("low", S.warm === m ? "몸이 식고 있습니다. 불 켜진 건물에 들어가면 따뜻해집니다." : S.full === m ? "배가 고픕니다. 편의점 불빛을 찾아보세요." : "졸립니다. 건물 안에서 누울 곳을 찾아보세요.");
 }
@@ -548,14 +603,14 @@ function people(dt, t) {
     const spots = [];
     for (const c of world.cellsNear(me.x, me.z, 150)) for (const a of c.act) if (a.kind === "stop") spots.push(a);
     const s = spots.map(a => ({ a, d: Math.hypot(a.x - me.x, a.z - me.z) })).filter(q => q.d > 45 && q.d < 190).sort((a, b) => a.d - b.d)[0];
-    const r = s ? { x: s.a.x - s.a.nx * 0.1 + s.a.ux * 0.9, z: s.a.z - s.a.nz * 0.1 + s.a.uz * 0.9 } : world.roadPoint(me.x, me.z, 60, 150, 0.4);
-    if (r) { const def = NPCS[S.npc % NPCS.length]; const mesh = personMesh(def.coat, def.who.includes("아이")); mesh.position.set(r.x, 0.05, r.z); scene.add(mesh); npc = { def, mesh, done: false }; }
+    const r = s ? { x: s.a.x + s.a.nx * 0.95 + s.a.ux * 0.9, z: s.a.z + s.a.nz * 0.95 + s.a.uz * 0.9 } : world.roadPoint(me.x, me.z, 60, 150, 0.4);
+    if (r) { const def = NPCS[S.npc % NPCS.length]; const mesh = personMesh(def.who); mesh.position.set(r.x, 0.05, r.z); scene.add(mesh); npc = { def, mesh, done: false }; }
   }
   if (npc) {
     const p = npc.mesh.position, d = Math.hypot(p.x - me.x, p.z - me.z);
     if (d < 9) { const w = Math.atan2(me.x - p.x, me.z - p.z); let k = w - npc.mesh.rotation.y; k = Math.atan2(Math.sin(k), Math.cos(k)); npc.mesh.rotation.y += k * Math.min(1, dt * 2); }
     npc.mesh.scale.y = 1 + Math.sin(t * 1.4) * 0.006;
-    if (d > 240 || (npc.done && d > 70)) { scene.remove(npc.mesh); npc.mesh.geometry.dispose(); npc = null; }
+    if (d > 240 || (npc.done && d > 70)) { scene.remove(npc.mesh); npc = null; }
   }
   const g = phen.cat;
   if (!cat) { const r = world.roadPoint(me.x, me.z, 25, 110, 0.35); if (r) { cat = { shown: true }; g.position.set(r.x - r.uz * (r.w / 2 - 0.3), 0.06, r.z + r.ux * (r.w / 2 - 0.3)); g.visible = true; } }
@@ -576,27 +631,27 @@ function frame(now) {
 function step(dt, real) {
   T += dt;
   U.uTime.value = T;
-  film.uniforms.uT.value = T % 10;
   // 느린 컴퓨터에서는 해상도를 낮춘다.
   if (real > 0 && real < 0.5) { fps += (1 / real - fps) * 0.03; fpsT += real; }
-  if (fpsT > 6 && !document.hidden) { fpsT = 0; if (fps < 38 && quality > 0.56) { quality -= 0.15; resize(); } else if (fps > 58 && quality < 1 && slow++ > 3) { quality = Math.min(1, quality + 0.15); slow = 0; resize(); } }
+  if (fpsT > 6 && stage.auto && !document.hidden) { fpsT = 0; if (fps < 40) { if (stage.q > 0.6) { stage.q -= 0.15; resize(); } else stage.mirrorOn = false; } else if (fps > 57 && stage.q < 1 && slow++ > 4) { stage.q = Math.min(1, stage.q + 0.15); slow = 0; resize(); } }
 
   if (mode === "title") {
     me.yaw = titleYaw + Math.sin(T * 0.05) * 0.3; me.pitch = 0.1;
-    if (world.M) world.update(me.x, me.z, 2);
+    if (world.M) world.update(me.x, me.z, 8);
     setSky(5.1, 0);
     if (world.live.size) { phen.set("whale", 1); phen.update(T, dt, { x: me.x, z: me.z, fx: -Math.sin(titleYaw), fz: -Math.cos(titleYaw), sx: me.x, sz: me.z }, () => 0.12 + ((T * 0.011) % 0.76), 1); }
   } else if (S) {
     move(dt);
-    if (mode === "street" || mode === "room") { if (!panel && !talk) stats(dt); runDay(); }
-    setSky(S.hour, moonAmt());
+    if (mode === "street" || mode === "room") { if (!panel && !talk) stats(dt); if (mode !== "busy") runDay(dt); }
+    setSky(S.hour, moonAmt()); U.uDay.value = S.day * 24 + S.hour;
     U.uFollow.value += ((active.follow ? 1 : 0) - U.uFollow.value) * Math.min(1, dt);
     if (mode === "street") {
-      world.update(me.x, me.z, 1);
+      world.update(me.x, me.z, 4);
       people(dt, T);
       phones(dt);
       phen.update(T, dt, { x: me.x, z: me.z, fx: -Math.sin(me.yaw), fz: -Math.cos(me.yaw), sx: Math.round(me.x / 40) * 40, sz: Math.round(me.z / 40) * 40 }, id => active[id]?.q ?? 0, U.uNight.value);
       if (active.whale && Math.random() < dt / 11) sound.whale();
+      if (active.boom && Math.random() < dt / 2.2) sound.boom();
       target = panel || talk ? null : findTarget(streetActs());
     } else if (mode === "room") {
       room.tick(T, dt, U.uHor.value);
@@ -609,44 +664,69 @@ function step(dt, real) {
       ui.time(clock(S.hour), S.day + 1);
       if (outside && tick % 36 === 0) { const p = world.placeName(me.x, me.z); ui.where(p.street || p.name || S.place.name, p.street ? p.name : ""); }
       const near = outside && world.cellsNear(me.x, me.z, 8).some(c => c.act.some(a => a.kind === "vending" && Math.hypot(a.x - me.x, a.z - me.z) < 6));
-      sound.mix({ wind: outside ? 0.04 : 0.008, water: wet ? 0.05 : room?.type === "pool" ? 0.045 : 0, hum: near ? 0.5 : room && ["store", "mart"].includes(room.type) ? 0.35 : 0.04 });
+      const k = (tick / 12) & 7; seaD[k] = outside ? world.seaToward(me.x, me.z, Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)) : 200;
+      const h = S.hour % 24, still = outside && !active.snow && phen.tideLevel < 0.2, sea = Math.max(0, 1 - Math.min(...seaD) / 135);
+      sound.mix({ sea: sea * sea, night: still ? (h > 18.6 || h < 4.6 ? 1 : 0) * (1 - sea * 0.8) : room ? 0.06 : 0, morn: still && h > 5.2 && h < 9.5 ? 1 : 0, wind: outside ? 0.055 : 0.01, water: wet ? 0.05 : room?.type === "pool" ? 0.045 : 0, hum: near ? 0.5 : room && ["store", "mart"].includes(room.type) ? 0.35 : 0.04 });
       const b = U.uBase.value; S.bases.forEach((q, i) => b.setComponent(i, q.seed)); for (let i = S.bases.length; i < 4; i++) b.setComponent(i, -1);
     }
     ui.prompt(target && !shooting ? `<kbd>E</kbd> ${label(target)}` : "");
   }
 
-  const fov = shooting ? 44 : me.bike ? 74 : 68;
+  const fov = shooting ? 40 : me.bike ? 70 : 62;
   if (Math.abs(cam.fov - fov) > 0.1) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 8); cam.updateProjectionMatrix(); }
   const eye = (me.bike ? 1.75 : me.eye) + (room?.wet ? -0.1 : 0);
   cam.position.set(me.x, eye + Math.sin(me.bob * 4.4) * 0.028, me.z);
   cam.rotation.set(me.pitch, me.yaw, Math.sin(me.bob * 2.2) * 0.003);
   U.uPlayer.value.set(me.x, 0, me.z);
-  ground.position.set(me.x, 0, me.z);
-  bloom.strength = mode === "room" || (mode === "busy" && room) ? 0.24 : 0.46;
-  renderer.toneMappingExposure = room ? 1.05 : 1.28;
-  composer.render();
+  ground.position.set(me.x, -0.06, me.z);
+  draw();
+}
+let moonUp = 0;
+function draw() {
+  const inside = view === inScene && room, follow = U.uFollow.value;
+  K.uIn.value = inside ? 1 : 0; K.uCaus.value = (inside && room.caus) || 0; K.uMirrorY.value = room?.water && inside ? room.water.position.y : 0;
+  if (inside) {
+    U.uFollow.value = 0; U.uDens.value = room.haze ? room.haze[1] : 0.0004; if (room.haze) U.uHor.value.set(room.haze[0]);
+    inLamps.use(); if (roomHour < -1 || room.dirty) { room.dirty = false; inLamps.set(room.lamps, 0, 0); room.sun.l.shadow.needsUpdate = true; }
+    if (Math.abs(S.hour - roomHour) > (room.shafts ? 0.35 : 99)) { const first = roomHour < -1; roomHour = S.hour; room.light2(S.hour); if (first || room.shafts) room.bake(renderer, inScene); }
+  } else { world.lamps.use(); moonUp += ((active.shadow && S ? 1 : 0) - moonUp) * 0.02; sunNow(sun, me.x, me.z, moonUp, phen.shDir); stage.env.update(scene, U.uHour.value + U.uMoon2.value); scene.environmentIntensity = lerp(1.75, 1.7, U.uNight.value); }
+  K.uLampK.value = inside ? 1 : U.uNight.value;
+  const n = U.uNight.value;
+  fx.uExp.value = inside ? room.exp : lerp(1.22, 1.55, n);
+  fx.uSat.value = 1 - dim * 0.6; fx.uVig.value = 0.3 + dim * 0.9;
+  stage.render(view, cam, T); U.uFollow.value = follow;
 }
 
-let titleYaw = 0;
+let titleYaw = 0, ready = false;
 async function boot() {
   resize();
-  await buildAtlas();
   ui.start(PLACES, load(), {
     pick: p => begin(p),
     resume: () => begin(null, load()),
-    async search(q) {
-      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=kr&limit=5&accept-language=ko&q=${encodeURIComponent(q)}`);
-      if (!r.ok) throw new Error("검색 서버가 응답하지 않습니다.");
-      return (await r.json()).map(d => ({ id: `s${d.place_id}`, name: d.name || q, lat: +d.lat, lon: +d.lon, line: d.display_name.split(", ").slice(1, 4).join(" ") }));
-    },
   });
-  requestAnimationFrame(frame);
-  const p = PLACES[0];
-  world.setRegion(p.lat, p.lon);
-  await waitWorld(12000);
-  if (mode === "title") { const r = world.startPoint(0, 0); if (r) { me.x = r.x; me.z = r.z; titleYaw = r.yaw; phen.anchor = {}; } }
+  ui.load(0);
+  const p = PLACES[0]; world.setRegion(p.lat, p.lon); world.loadTile(Math.floor(world.ox), Math.floor(world.oy)); setSky(5.1, 0); stage.env.update(scene, 5.1); stage.early(scene, cam, CITYMATS);
+  await Promise.all([stage.load(v => ui.load(v * 0.3)), document.fonts?.load('700 20px "Gothic A1"', "가").catch(() => {})]);
+  warmPeople(); const saved0 = load(); if (saved0?.fin != null) readyCrowd();
+  await Promise.race([waitWorld(12000), wait(12000)]); const bar = setInterval(() => ui.load(0.35 + stage.built * 0.6), 120);
+  const r = world.startPoint(0, 0); if (r) { me.x = r.x; me.z = r.z; titleYaw = r.yaw; phen.anchor = {}; }
+  cam.position.set(me.x, 1.6, me.z); setSky(5.1, 0); stage.env.update(scene, 5.1); await stage.warm(scene, cam, THINGS.map(thing));
+  clearInterval(bar); ready = true; ui.load(1); requestAnimationFrame(frame);
+  roomsReady = warmRooms().catch(() => {});
 }
+/** 시작 화면이 떠 있는 동안 건물 안을 그릴 준비를 해 둔다. 처음 문을 열 때 멎지 않는다. */
+let roomsReady = null;
+async function warmRooms() {
+  await wait(400); const made = [];
+  for (const t of ["store", "sauna", "pool"]) {
+    if (room) return; const R = makeInterior(t, `warm-${t}`, null, ""), g = new THREE.Group(); g.add(R.group); if (t === "store") g.add(...THINGS.map(thing)); inScene.add(g); R.light2(10); made.push([R, g]);
+    await stage.compile(inScene, cam); if (room) return;
+    if (t === "store") { R.bake(renderer, inScene, 1); await stage.compile(inScene, cam); if (room) return; }
+    const old = renderer.getRenderTarget(); renderer.setRenderTarget(stage.post.main); renderer.render(inScene, cam); renderer.setRenderTarget(old); inScene.remove(g); await wait(60);
+  }
+}
+boot.done = new Promise(r => { const t = setInterval(() => ready && (clearInterval(t), r()), 60); });
 boot();
 
 // 자동 시험에서 쓰는 통로
-window.__game = { me, world, phen, ui, keys, step, get S() { return S; }, get mode() { return mode; }, get room() { return room; }, get target() { return target; }, interact, enter, leave, shoot, begin, PLACES, renderer, setHour(h, d) { S.hour = h; if (d != null) S.day = d; } };
+window.__game = { sound, cam, stage, scene, K, U, me, world, phen, ui, keys, step, get S() { return S; }, get mode() { return mode; }, get room() { return room; }, get target() { return target; }, interact, enter, leave, shoot, begin, PLACES, renderer, setHour(h, d) { S.hour = h; if (d != null) S.day = d; } };

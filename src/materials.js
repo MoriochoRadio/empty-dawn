@@ -1,7 +1,14 @@
 import * as THREE from "three";
 
 /** 바깥 세계의 모든 재질이 함께 쓰는 값 */
+/** 잡음 격자. 한 점에 네 모서리 값을 함께 담아 한 번만 읽는다. 셰이더 준비 시간이 크게 준다. */
+const noiseGrid = () => {
+  const N = 256, a = new Uint8Array(N * N), d = new Uint8Array(N * N * 4); let s = 20271231; for (let i = 0; i < a.length; i++) { s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x9e3779b9) | 0; a[i] = (s >>> 11) & 255; }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const o = (y * N + x) * 4, x1 = (x + 1) & 255, y1 = ((y + 1) & 255) * N; d[o] = a[y * N + x]; d[o + 1] = a[y * N + x1]; d[o + 2] = a[y1 + x]; d[o + 3] = a[y1 + x1]; }
+  const t = new THREE.DataTexture(d, N, N); t.needsUpdate = true; return t;
+};
 export const U = {
+  tNz: { value: noiseGrid() },
   uTime: { value: 0 },
   uNight: { value: 0 },
   uTop: { value: new THREE.Color() },
@@ -17,16 +24,28 @@ export const U = {
   uFollow: { value: 0 },
   uBase: { value: new THREE.Vector4(-1, -1, -1, -1) },
   uWet: { value: 0 },
+  /** 1이면 온 동네 창에 불이 켜진다 */
+  uAll: { value: 0 },
+  /** 쌓인 눈. 0 이면 없고 1 이면 다 덮인다 */
+  uSnow: { value: 0 },
+  uHour: { value: 0 },
+  /** 첫날 0시부터 흐른 시간. 구름이 날마다 다르게 흐른다. */
+  uDay: { value: 0 },
+  /** 길에 쌓인 은행잎의 양. 야자수 동네에서는 거의 없다. */
+  uLeaf: { value: 1 },
 };
 
 const common = /* glsl */ `
-uniform float uTime,uNight,uAmb,uDens,uFollow,uWet,uMoon2;
+uniform float uTime,uNight,uAmb,uDens,uFollow,uWet,uMoon2,uAll,uSnow;
 uniform vec3 uTop,uHor,uSun,uSunCol,uMoon,uPlayer;
 uniform vec4 uBase;
+uniform float uDay,uLeaf;
 float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
 float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
-float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
- return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
+uniform sampler2D tNz;
+float vnoise(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);vec4 c=texelFetch(tNz,ivec2(i)&255,0);return mix(mix(c.r,c.g,f.x),mix(c.b,c.a,f.x),f.y);}
+/** 값과 기울기 */
+vec3 vnoised(vec2 p){vec2 i=floor(p),f=p-i,u=f*f*(3.-2.*f),d=6.*f*(1.-f);vec4 c=texelFetch(tNz,ivec2(i)&255,0);float k=c.r-c.g-c.b+c.a;return vec3(c.r+(c.g-c.r)*u.x+(c.b-c.r)*u.y+k*u.x*u.y,d*(vec2(c.g-c.r,c.b-c.r)+k*u.yx));}
 vec3 skyHor(vec3 d){
  float s=pow(max(dot(normalize(vec3(d.x,0.,d.z)+1e-5),normalize(vec3(uSun.x,0.,uSun.z))),0.),4.);
  float m=pow(max(dot(normalize(vec3(d.x,0.,d.z)+1e-5),normalize(vec3(uMoon.x,0.,uMoon.z))),0.),6.);
@@ -263,16 +282,21 @@ void main(){vec4 w=modelMatrix*vec4(position,1.);vec4 m=viewMatrix*w;float d=-m.
  float a=pow(max(1.-r,0.),2.6)*.55+smoothstep(.13,.05,r)*.9;gl_FragColor=vec4(vC*a*vA,1.);}`,
 });
 
-export const skyMat = new THREE.ShaderMaterial({
+const skyOf = depthTest => new THREE.ShaderMaterial({
   uniforms: U,
   side: THREE.BackSide,
   depthWrite: false,
-  depthTest: false,
+  depthTest,
   vertexShader: `varying vec3 vD;void main(){vD=position;vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.);gl_Position=p.xyww;}`,
   fragmentShader:
     common +
     `varying vec3 vD;
 float ridge(float a,float s,float o){return vnoise(vec2(a*s,o))*.6+vnoise(vec2(a*s*2.7,o+4.))*.28+vnoise(vec2(a*s*7.,o+9.))*.12;}
+const mat2 RT=mat2(.8,.6,-.6,.8);
+float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*vnoise(p);p=RT*p*2.07+17.3;a*=.5;}return s/.97;}
+float fbm3(vec2 p){float a=.5,s=0.;for(int i=0;i<3;i++){s+=a*vnoise(p);p=RT*p*2.07+17.3;a*=.5;}return s/.875;}
+/** 구름의 짙기. 모인 곳과 빈 곳이 있고 가장자리는 잘게 풀어진다. */
+float cloud(vec2 p){vec2 w=vec2(fbm3(p*.9+3.1),fbm3(p*.9+41.7))-.5;float big=vnoise(p*.32+9.);return fbm(p*1.25+w*1.5)+(big-.5)*.27;}
 vec3 moon(vec3 d,vec3 m,float rad,vec3 tint,vec3 col){
  float a=acos(clamp(dot(d,m),-1.,1.));
  vec3 r=normalize(cross(m,vec3(0,1,0))),u=cross(r,m);vec2 q=vec2(dot(d,r),dot(d,u))/rad;
@@ -283,13 +307,22 @@ vec3 moon(vec3 d,vec3 m,float rad,vec3 tint,vec3 col){
 void main(){
  vec3 d=normalize(vD);float y=max(d.y,0.);
  vec3 c=mix(skyHor(d),uTop,pow(smoothstep(0.,.75,y),.62));
- // 얇게 흐르는 구름
- vec2 cp=d.xz/(d.y+.22);float cl=vnoise(cp*1.1+uTime*.006)*.6+vnoise(cp*2.9-uTime*.009)*.3+vnoise(cp*7.)*.1;
- c=mix(c,skyHor(d)*1.08+.015,smoothstep(.45,.85,cl)*smoothstep(.02,.3,d.y)*.42);
+ // 구름: 낮은 뭉게구름과 높이 쓸린 새털구름. 해나 달 쪽이 밝고 반대쪽은 그늘진다.
+ float cl=0.;
+ if(d.y>.0){
+  vec2 cp=d.xz/(d.y+.16),dr=vec2(uTime*.0035+uDay*.23,uTime*.0012+uDay*.07);float cv=-.014+.026*sin(uDay*.11+.6);vec3 lt=normalize(mix(uSun,uMoon,step(.5,uNight)));vec2 q=cp*.92+dr;
+  float w0=fbm3(q*1.4+5.);float n=cloud(q)+cv,dn=smoothstep(.455,.60,n);dn=dn*dn*(.55+.45*smoothstep(.55,.72,n));
+  vec2 to=normalize(lt.xz/(max(lt.y,.05)+.16)-cp+1e-4);float n2=cloud(q+to*.2)+cv,sh=clamp((n2-.44)*3.6+(n-.56)*2.2,0.,1.);
+  vec2 ci=RT*cp;float hi=fbm(vec2(ci.x*.42,ci.y*1.9)+vec2(fbm3(ci*.8)*1.3,0.)+dr*1.8);hi=smoothstep(.52,.86,hi)*.42;
+  float g=max(dot(d,lt),0.);vec3 hz=skyHor(d);
+  vec3 lit=mix(hz*1.16+.08,uSunCol*1.05+.16,.5)*(1.-uNight)+(uTop*1.5+vec3(.028,.042,.058)*(1.+2.6*pow(g,5.)))*uNight,shd=mix(uTop,hz,.5)*mix(.86,1.05,uNight);
+  vec3 cc=mix(lit,shd,sh*(.6+.4*dn));cc*=.80+.40*fbm3(q*3.1+w0*2.)+.12*(1.-sh);cc+=mix(uSunCol,vec3(.4,.5,.55),uNight)*pow(g,14.)*.55*(1.-dn*.6)*(1.-sh);
+  float f=smoothstep(.015,.2,d.y);c=mix(c,mix(hz*1.06+.03,lit,.6),hi*f*(1.-.35*uNight));c=mix(c,cc,dn*f*mix(.94,.8,uNight));cl=max(dn,hi)*f;
+ }
  // 별
  vec3 sq=d*95.,sp=floor(sq);float st=h21(sp.xy+sp.z*17.);
  float sr=length(fract(sq)-.5);
- c+=vec3(.8,.95,1.)*step(.988,st)*smoothstep(.17,.03,sr)*1.5*smoothstep(.12,.5,d.y)*uNight*(.35+.45*sin(uTime*1.3+st*900.))*(1.-smoothstep(.45,.8,cl));
+ c+=vec3(.8,.95,1.)*step(.988,st)*smoothstep(.17,.03,sr)*1.5*smoothstep(.12,.5,d.y)*uNight*(.35+.45*sin(uTime*1.3+st*900.))*(1.-smoothstep(.0,.6,cl));
  float az=atan(d.z,d.x);
  // 해: 안개에 번진 원
  float sa=acos(clamp(dot(d,uSun),-1.,1.));
@@ -306,5 +339,7 @@ void main(){
  gl_FragColor=vec4(c,1.);
 }`,
 });
+/** 화면에 그리는 하늘은 맨 나중에, 건물에 가려지지 않은 곳만 칠한다. 둘레 빛을 굽는 하늘은 깊이를 보지 않는다. */
+export const skyMat = skyOf(true), skyBake = skyOf(false);
 
 export { common, make, vert };

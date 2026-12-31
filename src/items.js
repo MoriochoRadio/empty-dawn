@@ -3,6 +3,7 @@ export const ITEMS = {
   gimbap: { name: "삼각김밥", full: 18, note: "아직 차갑고 싱싱하다. 유통기한이 매일 하루씩 밀린다." },
   ramen: { name: "컵라면", full: 30, warm: 14, note: "뜨거운 물은 어디서나 나온다." },
   bread: { name: "단팥빵", full: 20, note: "방금 구운 것처럼 따뜻하다." },
+  bungeo: { name: "붕어빵", full: 16, warm: 12, note: "종이봉투 안에서 셋이 붙어 있다. 꼬리까지 팥이 찼다." },
   egg: { name: "맥반석 달걀", full: 14, warm: 4, note: "이마에 깨 먹어야 맛있다." },
   tuna: { name: "참치캔", full: 16, note: "고양이도 좋아할 것 같다." },
   banana: { name: "바나나우유", full: 12, rest: 6, note: "뚱뚱한 병이 그대로다." },

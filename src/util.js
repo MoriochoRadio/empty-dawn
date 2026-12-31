@@ -59,6 +59,14 @@ export class Builder {
     this.nor = [];
     this.col = [];
     this.emi = [];
+    this.mat = [];
+    this.k = [-1, 0.62];
+  }
+  /** 다음에 놓을 것들의 재질. 번호(-1은 무늬 없음)와 거칠기. 거칠기가 1보다 크면 금속 */
+  m(layer = -1, rough = 0.62) {
+    this.sync();
+    this.k = [layer, rough];
+    return this;
   }
   tri(a, b, c, n, col, emi = 0) {
     this.pos.push(...a, ...b, ...c);
@@ -87,15 +95,46 @@ export class Builder {
     this.quad(p(-a, 0, -b), p(a, 0, -b), p(a, 0, b), p(-a, 0, b), [0, -1, 0], col, emi);
   }
   cyl(x, y, z, r0, r1, h, color, emi = 0, seg = 8, cap = true) {
-    const col = typeof color === "string" ? rgb(color) : color;
+    const col = typeof color === "string" ? rgb(color) : color, sl = (r0 - r1) / Math.max(h, 1e-4), l = 1 / Math.hypot(1, sl), smooth = seg > 9;
+    const V = (p, n) => { this.pos.push(...p); this.nor.push(...n); this.col.push(...col); this.emi.push(emi); };
     for (let i = 0; i < seg; i++) {
       const a = (i / seg) * Math.PI * 2, b = ((i + 1) / seg) * Math.PI * 2, m = (a + b) / 2;
       const A = [x + Math.cos(a) * r0, y, z + Math.sin(a) * r0];
       const B = [x + Math.cos(b) * r0, y, z + Math.sin(b) * r0];
       const C = [x + Math.cos(b) * r1, y + h, z + Math.sin(b) * r1];
       const D = [x + Math.cos(a) * r1, y + h, z + Math.sin(a) * r1];
-      this.quad(B, A, D, C, [Math.cos(m), 0, Math.sin(m)], col, emi);
+      const na = [Math.cos(smooth ? a : m) * l, sl * l, Math.sin(smooth ? a : m) * l], nb = [Math.cos(smooth ? b : m) * l, sl * l, Math.sin(smooth ? b : m) * l];
+      V(B, nb); V(A, na); V(D, na); V(B, nb); V(D, na); V(C, nb);
       if (cap) this.tri([x, y + h, z], C, D, [0, 1, 0], col, emi);
+    }
+  }
+  /** 두 점을 잇는 둥근 관 */
+  tube(a, b, r, color, emi = 0, seg = 7, r2 = r) {
+    const col = typeof color === "string" ? rgb(color) : color, d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d) || 1, t = d.map(v => v / l), up = Math.abs(t[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const X = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]; let u = X(up, t); const ul = Math.hypot(...u); u = u.map(v => v / ul); const v = X(t, u);
+    const N = i => { const g = (i / seg) * Math.PI * 2, c = Math.cos(g), s = Math.sin(g); return [0, 1, 2].map(k => u[k] * c + v[k] * s); }, P = (o, n, q) => [0, 1, 2].map(k => o[k] + n[k] * q), V = (q, n) => { this.pos.push(...q); this.nor.push(...n); this.col.push(...col); this.emi.push(emi); };
+    for (let i = 0; i < seg; i++) { const n0 = N(i), n1 = N(i + 1), A = P(a, n0, r), B = P(a, n1, r), C = P(b, n1, r2), E = P(b, n0, r2); V(A, n0); V(B, n1); V(C, n1); V(A, n0); V(C, n1); V(E, n0); }
+  }
+  /** 세워진 고리(바퀴). ax 는 바퀴가 구르는 방향 */
+  ring(x, y, z, R, r, ax, color, emi = 0, seg = 28, k = 7) {
+    const col = typeof color === "string" ? rgb(color) : color, sd = [-ax[1], ax[0]];
+    const S = (i, j) => { const a = (i / seg) * Math.PI * 2, b = (j / k) * Math.PI * 2, cr = Math.cos(b), sr = Math.sin(b), n = [Math.cos(a) * cr * ax[0] + sr * sd[0], Math.sin(a) * cr, Math.cos(a) * cr * ax[1] + sr * sd[1]]; return [[x + Math.cos(a) * R * ax[0] + n[0] * r, y + Math.sin(a) * R + n[1] * r, z + Math.cos(a) * R * ax[1] + n[2] * r], n]; };
+    const V = q => { this.pos.push(...q[0]); this.nor.push(...q[1]); this.col.push(...col); this.emi.push(emi); };
+    for (let i = 0; i < seg; i++) for (let j = 0; j < k; j++) { const A = S(i, j), B = S(i + 1, j), C = S(i + 1, j + 1), E = S(i, j + 1); V(A); V(C); V(B); V(A); V(E); V(C); }
+  }
+  /** 모서리를 둥글린 상자. 쿠션이나 가구 모서리에 쓴다. puff 는 가운데가 부푼 정도 */
+  soft(x, y, z, w, h, d, r, color, rot = 0, puff = 0, n = 5) {
+    const col = typeof color === "string" ? rgb(color) : color, c = Math.cos(rot), s = Math.sin(rot), H = [w / 2, h / 2, d / 2], I = H.map(v => Math.max(0.001, v - r)), F = [[0, 1, 2], [1, 2, 0], [2, 0, 1]];
+    // 가장자리에 점을 몰아 둥근 면을 매끈하게 만든다.
+    const g = (i, a) => { const k = Math.min(n, i), q = i > n ? i - n - 1 : -1; return q < 0 ? -H[a] + (H[a] - I[a]) * (k / n) : I[a] + (H[a] - I[a]) * (q / n); };
+    for (const [u, v, k] of F) for (const sg of [-1, 1]) {
+      const P = [], N = [], m = 2 * n + 2;
+      for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
+        const p = [0, 0, 0]; p[u] = g(i, u); p[v] = g(j, v); p[k] = sg * H[k]; const q = p.map((t, a) => Math.max(-I[a], Math.min(I[a], t))), e = p.map((t, a) => t - q[a]), L = Math.hypot(...e) || 1, f = e.map(t => t / L); const o = q.map((t, a) => t + f[a] * r);
+        if (puff) { const b = (1 - (o[u] / H[u]) ** 2) * (1 - (o[v] / H[v]) ** 2); o[k] += sg * puff * b; }
+        P.push([x + o[0] * c + o[2] * s, y + h / 2 + o[1], z - o[0] * s + o[2] * c]); N.push([f[0] * c + f[2] * s, f[1], -f[0] * s + f[2] * c]);
+      }
+      for (let j = 0; j < m - 1; j++) for (let i = 0; i < m - 1; i++) { const a = j * m + i, t = sg > 0 ? [a, a + 1, a + m + 1, a, a + m + 1, a + m] : [a, a + m + 1, a + 1, a, a + m, a + m + 1]; for (const i2 of t) { this.pos.push(...P[i2]); this.nor.push(...N[i2]); this.col.push(...col); this.emi.push(0); } }
     }
   }
   blob(x, y, z, rx, ry, rz, color, emi = 0, wobble = 0, seed = 0) {
@@ -124,11 +163,18 @@ export class Builder {
       this.emi.push(-1);
     }
   }
+  /** 지금까지 놓은 점들에 현재 재질을 적는다. */
+  sync() {
+    const n = (this.pos.length / 3) * 2;
+    while (this.mat.length < n) this.mat.push(this.k[0], this.k[1]);
+  }
   get empty() {
     return this.pos.length === 0;
   }
   geometry() {
     const g = new THREE.BufferGeometry();
+    this.sync();
+    g.setAttribute("aMat", new THREE.Float32BufferAttribute(this.mat, 2));
     g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute("normal", new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3));

@@ -1,357 +1,225 @@
+import { crayonBoard } from "./kit/crayon.js";
 import * as THREE from "three";
-import { Builder, rng, rgb } from "./util.js";
+import { rgb, rng, Builder } from "./util.js";
+import { model } from "./kit/models.js";
+import { L, kitMaterial, solidMat } from "./kit/core.js";
+import { Room, FONT } from "./kit/room.js";
+import { thing } from "./kit/things.js";
+import { person } from "./kit/people.js";
+import { ondol, teahouse } from "./kit/ondol.js";
+import { cloth, pillow, bed, floorBed, cabinet, fridgeHome, kitchen, officeChair, monitor, stool, pendant, sofa, cushion, chair, table, bookshelf, rack, clock, shoes, hang, poster, loc } from "./kit/furnish.js";
 
-const litMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.02 });
-const floorMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.05 });
-const glowBasic = new THREE.MeshBasicMaterial({ vertexColors: true });
-const windowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-const poolWater = new THREE.ShaderMaterial({
-  uniforms: { uTime: { value: 0 } }, transparent: true,
-  vertexShader: "varying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}",
-  fragmentShader: `uniform float uTime;varying vec3 vW;
-float h(vec2 p){return fract(sin(dot(p,vec2(12.98,78.23)))*43758.5);}
-float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
-void main(){vec2 p=vW.xz;float t=uTime*.4;float c=abs(n(p*1.3+t)-n(p*1.3-t*.8+7.));c=smoothstep(.10,.0,c);
-vec3 v=normalize(vW-cameraPosition);float fr=pow(1.-max(-v.y,0.),4.);
-vec3 col=mix(vec3(.12,.52,.52),vec3(.72,.93,.88),fr*.8)+c*.35;gl_FragColor=vec4(col,.62+fr*.3);}`,
+/* 건물 안 열한 가지. 방마다 [바닥 재질, 가구, 빛, 물건 찾는 곳, 거점 자리]를 정한다. slots: [x, z, 놓을 높이] */
+const FRUIT = ["#c8452c", "#e08a2c", "#7ea23c", "#e3c14a"];
+const screen = { sheet: (g, w, h) => { g.fillStyle = "#f4f6f6"; g.fillRect(0, 0, w, h); g.fillStyle = "#1f7a4d"; g.fillRect(0, 0, w, h * 0.1); g.strokeStyle = "#cfd6d6"; g.lineWidth = 1; for (let i = 0; i < 16; i++) { g.beginPath(); g.moveTo(0, h * (0.1 + i * 0.06)); g.lineTo(w, h * (0.1 + i * 0.06)); g.stroke(); } g.fillStyle = "#333"; g.font = `${h * 0.045}px ${FONT.plain}`; for (let i = 0; i < 14; i++) for (let j = 0; j < 5; j++) g.fillText(j ? String(((i * 37 + j * 91) % 90) * 100) : `항목 ${i + 1}`, w * (0.1 + j * 0.2), h * (0.13 + i * 0.06)); },
+  bye: (g, w, h) => { g.fillStyle = "#1b3a52"; g.fillRect(0, 0, w, h); g.fillStyle = "#fff"; g.font = `${h * 0.13}px ${FONT.do}`; g.fillText("먼저 들어가 보겠습니다", w / 2, h * 0.46); g.font = `${h * 0.06}px ${FONT.do}`; g.fillStyle = "#a9c4d6"; g.fillText("오전 4:44에 보냄", w / 2, h * 0.62); },
+  pos: (g, w, h) => { g.fillStyle = "#23262a"; g.fillRect(0, 0, w, h); g.fillStyle = "#f2c84b"; g.font = `${h * 0.2}px ${FONT.black}`; g.fillText("어서오세요", w / 2, h * 0.36); g.fillStyle = "#dfe4e6"; g.font = `${h * 0.09}px ${FONT.do}`; g.fillText("오늘 손님 0명", w / 2, h * 0.62); } };
+
+/** 앞이 트인 냉장 진열대 */
+function openCase(R, x, z, w, rot, sets) {
+  const at = loc(x, z, rot), b = (u, y, v, ww, h, d, c, e = 0) => { const [a, q] = at(u, v); R.P.box(a, y, q, ww, h, d, c, e, rot); };
+  R.m(-1, 0.4); b(0, 0, 0, w, 0.42, 0.78, "#2e3233"); b(0, 0.42, -0.37, w, 1.5, 0.04, "#dfe3e2"); b(0, 1.9, -0.1, w, 0.14, 0.6, "#e9ebe8"); for (const s of [-1, 1]) b((s * w) / 2, 0, -0.03, 0.04, 2.04, 0.74, "#d2d6d4"); b(0, 0.36, 0.385, w, 0.06, 0.012, "#d8b13c");
+  R.glow(...((p) => [p[0], 1.885, p[1]])(at(0, 0.1)), w - 0.08, 0.012, 0.03, "#f6fbff", 5, rot); for (const s of [-0.28, 0.28]) { const [a, q] = at(s * w, 0.4); R.light(a, 1.7, q, "#f0f8ff", 2.2, 3.2); }
+  sets.forEach(([k, n, m, dx, dz], i) => { const y = 0.44 + i * 0.36, dep = 0.62 - i * 0.09; if (i) { R.m(-1, 0.35); b(0, y - 0.02, -0.35 + dep / 2, w - 0.05, 0.016, dep, "#c4cccb"); b(0, y - 0.03, -0.35 + dep, w - 0.05, 0.04, 0.008, "#eef0ec"); } const [a, q] = at(0, -0.35 + dep / 2 + 0.02); R.row(k, a, y, q, n, m, dx, dz, rot, 0.1); });
+  const s = Math.abs(Math.sin(rot)) > 0.5; return R.solid(x, z, s ? 0.8 : w, s ? w : 0.8);
+}
+const glassCase = (R, x, z, w, rot, sets) => { const at = loc(x, z, rot), b = (u, y, v, ww, h, d, c) => { const [a, q] = at(u, v); R.P.box(a, y, q, ww, h, d, c, 0, rot); }; R.m("laminate", 0.4); b(0, 0, 0, w, 0.5, 0.66, "#f0cfa6"); R.m(-1, 1.18); for (const s of [-1, 1]) for (const t of [-1, 1]) b(s * (w / 2 - 0.01), 0.5, t * 0.32, 0.016, 0.52, 0.016, "#c9a85e"); for (const y of [0.5, 1.01]) for (const t of [-1, 1]) b(0, y, t * 0.32, w, 0.014, 0.014, "#c9a85e"); R.m(-1, 0.9); b(0, 0.5, 0, w - 0.03, 0.012, 0.62, "#e9e2d2"); const [a, q] = at(0, 0); R.Gl.box(a, 0.51, q, w, 0.5, 0.64, "#cfdcda", 0, rot); R.glow(...((p) => [p[0], 0.99, p[1]])(at(0, 0.29)), w - 0.06, 0.012, 0.012, "#fff0d0", 4, rot); const [c, d] = at(0, 0.1); R.light(c, 0.93, d, "#ffe9c4", 0.8, 1.6); sets(at); const s = Math.abs(Math.sin(rot)) > 0.5; return R.solid(x, z, s ? 0.7 : w, s ? w : 0.7); };
+/** 옷 입은 마네킹 */
+const mannequin = (R, x, z, rot, o, y = 0.16) => { R.m(-1, 0.35).cyl(x, 0, z, 0.48, 0.48, y, "#e8e4da", 40); const m = new THREE.Mesh(person({ faceless: true, skin: "#e6e0d6", hood: false, ...o }), solidMat); m.userData.shared = true; m.castShadow = m.receiveShadow = true; m.position.set(x, y, z); m.rotation.y = rot; R.group.add(m); R.solid(x, z, 0.8, 0.8); return m; };
+/** 찰랑이는 물 */
+const waterMat = kitMaterial({ transparent: true, depthWrite: false }, {
+  body: `vec2 q=vW.xz;float t=uTime;vec2 g=vec2(0.);for(int i=0;i<4;i++){float a=float(i)*1.9+.4,f=1.1+float(i)*1.3;vec2 d=vec2(cos(a),sin(a));g+=d*cos(dot(q,d)*f+t*(.5+.22*float(i))+vnoise(q*.8+float(i))*4.)*.014/(1.+float(i)*.4);}
+ sN=normalize(vec3(-g.x,1.,-g.y));vec3 v=normalize(vW-cameraPosition);float fr=.02+.98*pow(1.-max(dot(-v,sN),0.),5.);diffuseColor=vec4(vec3(.05,.24,.23),clamp(.3+fr*.7,0.,1.));sR=.05;`,
+  end: "{vec3 v=normalize(vW-cameraPosition);float fr=.02+.98*pow(1.-max(dot(-v,sN),0.),5.);outgoingLight=mix(outgoingLight,mirror(sN*2.6,.05),fr*uMirrorOn);}",
 });
 
-const PACK = ["#c8452c", "#e7b23c", "#3f8f6b", "#3c6ea3", "#ece4cf", "#d98a4a", "#7aa7a0", "#b56a5c"];
-
-class Room {
-  constructor(seed) {
-    this.r = rng(seed);
-    this.B = new Builder();
-    this.F = new Builder();
-    this.G = new Builder();
-    this.W = [];
-    this.group = new THREE.Group();
-    this.col = [];
-    this.act = [];
-    this.slots = [];
-    this.lights = [];
-    this.anim = [];
-    this.fog = "#8a8f86";
-    this.fogDens = 0.02;
-    this.amb = 0.8;
-    this.top = 3;
-  }
-  shell(w, h, d, floor, wall, ceil, tile = 0) {
-    Object.assign(this, { w, h, d });
-    const a = w / 2, b = d / 2;
-    const f = rgb(floor);
-    const n = tile ? Math.ceil(w / tile) : 1, m = tile ? Math.ceil(d / tile) : 1;
-    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
-      const k = tile ? 0.9 + ((i + j) % 2) * 0.1 + this.r() * 0.04 : 1, c = f.map(v => v * k);
-      const x0 = -a + (i * w) / n, x1 = -a + ((i + 1) * w) / n, z0 = -b + (j * d) / m, z1 = -b + ((j + 1) * d) / m;
-      this.F.quad([x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0], [0, 1, 0], c);
-    }
-    const c = rgb(wall), q = rgb(ceil);
-    this.B.quad([-a, h, -b], [a, h, -b], [a, h, b], [-a, h, b], [0, -1, 0], q);
-    this.B.quad([-a, 0, -b], [a, 0, -b], [a, h, -b], [-a, h, -b], [0, 0, 1], c);
-    this.B.quad([a, 0, b], [-a, 0, b], [-a, h, b], [a, h, b], [0, 0, -1], c);
-    this.B.quad([-a, 0, b], [-a, 0, -b], [-a, h, -b], [-a, h, b], [1, 0, 0], c);
-    this.B.quad([a, 0, -b], [a, 0, b], [a, h, b], [a, h, -b], [-1, 0, 0], c);
-    const s = c.map(v => v * 0.6);
-    for (const [x, z, ww, dd] of [[0, -b + 0.03, w, 0.05], [0, b - 0.03, w, 0.05], [-a + 0.03, 0, 0.05, d], [a - 0.03, 0, 0.05, d]]) this.B.box(x, 0, z, ww, 0.12, dd, s);
-    this.bounds = { x0: -a, x1: a, z0: -b, z1: b };
-  }
-  box(x, y, z, w, h, d, c, solid = false, rot = 0) {
-    this.B.box(x, y, z, w, h, d, c, 0, rot);
-    if (solid) this.solid(x, z, rot ? Math.max(w, d) : w, rot ? Math.max(w, d) : d);
-  }
-  solid(x, z, w, d) { this.col.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]); }
-  glow(x, y, z, w, h, d, c, e = 1.6, rot = 0) { this.G.box(x, y, z, w, h, d, rgb(c).map(v => v * e), 0, rot); }
-  light(x, y, z, c, i, dist = 14) {
-    const l = new THREE.PointLight(c, i, dist, 1.6);
-    l.position.set(x, y, z);
-    this.group.add(l);
-    this.lights.push(l);
-    return l;
-  }
-  tubes(rows, cols, c = "#f4fff8", e = 2.2, len = 1.6) {
-    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++)
-      this.glow((j + 0.5 - cols / 2) * (this.w / cols), this.h - 0.06, (i + 0.5 - rows / 2) * (this.d / rows), len, 0.05, 0.22, c, this.r() < 0.08 ? 0.15 : e);
-  }
-  window(x, y, z, w, h, rot = 0) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), windowMat);
-    m.position.set(x, y + h / 2, z);
-    m.rotation.y = rot;
-    this.group.add(m);
-    const c = Math.abs(Math.cos(rot)) > 0.5;
-    this.B.box(x, y - 0.06, z, c ? w + 0.16 : 0.1, 0.07, c ? 0.12 : w + 0.16, "#d8d6cb");
-    this.B.box(x, y + h, z, c ? w + 0.16 : 0.1, 0.07, c ? 0.12 : w + 0.16, "#d8d6cb");
-    this.B.box(x, y, z, c ? 0.06 : 0.1, h, c ? 0.12 : 0.06, "#d8d6cb");
-  }
-  exit(x, z, rot, label = "밖으로 나가기") {
-    this.glow(x, 0.02, z, rot ? 0.06 : 1.5, 2.25, rot ? 1.5 : 0.06, "#cfe0da", 0.7);
-    this.B.box(x, 2.27, z, rot ? 0.12 : 1.8, 0.14, rot ? 1.8 : 0.12, "#4a524f");
-    this.glow(x, 2.45, z, rot ? 0.1 : 0.62, 0.24, rot ? 0.62 : 0.1, "#3fae74", 1.5);
-    this.act.push({ kind: "exit", x, z, r: 2, label });
-    this.door = { x, z };
-  }
-  loot(x, z, label) { this.act.push({ kind: "loot", i: this.act.filter(a => a.kind === "loot").length, x, z, r: 1.7, label }); }
-  bed(x, z, label = "누워서 쉬기") { this.act.push({ kind: "sleep", x, z, r: 1.9, label }); }
-  /** 물건이 놓인 선반. 앞뒤로 색색의 상자를 채운다. */
-  shelf(x, z, w, d, h, tiers, rot = false) {
-    const W = rot ? d : w, D = rot ? w : d;
-    this.box(x, 0, z, W, 0.14, D, "#8f9591");
-    this.solid(x, z, W, D);
-    this.B.box(x, 0, z, rot ? 0.05 : W, h, rot ? D : 0.05, "#b9beb8");
-    for (let t = 0; t < tiers; t++) {
-      const y = 0.16 + (t * (h - 0.2)) / tiers;
-      this.B.box(x, y - 0.03, z, W, 0.03, D, "#c9cdc6");
-      for (const s of [-1, 1]) for (let p = -w / 2 + 0.1; p < w / 2 - 0.08; ) {
-        const c = this.r.pick(PACK), pw = this.r.range(0.09, 0.2), n = this.r.int(2, 5), ph = this.r.range(0.12, (h - 0.2) / tiers - 0.08);
-        for (let i = 0; i < n && p < w / 2 - 0.08; i++, p += pw + 0.012) {
-          if (this.r() < 0.1) continue;
-          const a = p + pw / 2, b = s * d * 0.27;
-          this.B.box(rot ? x + b : x + a, y, rot ? z + a : z + b, rot ? d * 0.36 : pw, ph, rot ? pw : d * 0.36, c);
-        }
-      }
-    }
-  }
-  fridge(x, z, n, rot = 0) {
-    for (let i = 0; i < n; i++) {
-      const o = (i - (n - 1) / 2) * 0.9, c = Math.cos(rot), s = Math.sin(rot);
-      const at = (a, b) => [x + a * c + b * s, z - a * s + b * c];
-      const [bx, bz] = at(o, 0);
-      this.B.box(bx, 0, bz, 0.9, 2.15, 0.62, "#dfe5e1", 0, rot);
-      const [gx, gz] = at(o, 0.315); this.G.box(gx, 0.28, gz, 0.8, 1.7, 0.01, rgb("#dffbff").map(v => v * 1.15), 0, rot);
-      for (let t = 0; t < 4; t++) for (let k = 0; k < 6; k++) { const [px, pz] = at(o - 0.31 + k * 0.125, 0.35); this.B.cyl(px, 0.36 + t * 0.41, pz, 0.045, 0.04, 0.24, PACK[(k + t * 2 + i) % 8], 0, 6); }
-      const [hx, hz] = at(o + 0.38, 0.4); this.B.box(hx, 0.8, hz, 0.03, 0.6, 0.04, "#6b7370", 0, rot);
-    }
-    const l = n * 0.9, horiz = Math.abs(Math.cos(rot)) > 0.5;
-    this.solid(x, z, horiz ? l : 0.75, horiz ? 0.75 : l);
-  }
-  finish(type, name) {
-    for (const [b, m] of [[this.B, litMat], [this.F, floorMat], [this.G, glowBasic]]) if (!b.empty) this.group.add(new THREE.Mesh(b.geometry(), m));
-    this.hemi = new THREE.HemisphereLight("#f3efe2", "#7d7a6d", this.amb);
-    this.group.add(this.hemi);
-    this.type = type;
-    this.name = name;
-    return this;
-  }
-  collide(p, rad = 0.35) {
-    const b = this.bounds;
-    p.x = Math.min(b.x1 - rad, Math.max(b.x0 + rad, p.x));
-    p.z = Math.min(b.z1 - rad, Math.max(b.z0 + rad, p.z));
-    for (const [x0, z0, x1, z1] of this.col) {
-      if (p.x <= x0 - rad || p.x >= x1 + rad || p.z <= z0 - rad || p.z >= z1 + rad) continue;
-      const l = p.x - x0 + rad, r = x1 + rad - p.x, t = p.z - z0 + rad, u = z1 + rad - p.z, m = Math.min(l, r, t, u);
-      if (m === l) p.x = x0 - rad; else if (m === r) p.x = x1 + rad; else if (m === t) p.z = z0 - rad; else p.z = z1 + rad;
-    }
-  }
-  tick(t, dt, sky) {
-    windowMat.color.copy(sky);
-    poolWater.uniforms.uTime.value = t;
-    for (const a of this.anim) a(t, dt);
-  }
-  dispose() { this.group.traverse(o => o.geometry?.dispose()); }
-}
-
-const TV = (R, x, y, z, rot = 0) => {
-  R.B.box(x, y, z, 1.5, 0.9, 0.08, "#1a1e1e", 0, rot);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.8), new THREE.MeshBasicMaterial({ color: "#bfe6ea" }));
-  m.position.set(x + Math.sin(rot) * 0.05, y + 0.45, z + Math.cos(rot) * 0.05);
-  m.rotation.y = rot;
-  R.group.add(m);
-  const l = R.light(x + Math.sin(rot) * 0.9, y + 0.5, z + Math.cos(rot) * 0.9, "#a9dfe6", 2.5, 7);
-  R.anim.push(t => {
-    const v = 0.62 + 0.2 * Math.sin(t * 1.7) + 0.14 * Math.sin(t * 5.3) * Math.sin(t * 0.9);
-    m.material.color.setRGB(0.42 * v, 0.72 * v, 0.76 * v);
-    l.intensity = 2.8 * v;
-  });
-};
-
+const ENDS = [poster("#c8291c", "#fff", [["오늘만", 0.2, 0.2, "#ffe08a"], ["반값", 0.45, 0.36], ["내일도 오늘만", 0.72, 0.1, "#ffd9cf", FONT.do]]), poster("#f3d23f", "#2a2112", [["신상품", 0.22, 0.2, "#c8291c"], ["새벽", 0.46, 0.32], ["한 봉지", 0.68, 0.2]]), poster("#1f5fa8", "#fff", [["2개", 0.26, 0.34, "#ffe08a"], ["사면", 0.48, 0.2], ["1개 더", 0.7, 0.24]]), poster("#eef0ea", "#1e2a2f", [["찾는 물건은", 0.3, 0.13, undefined, FONT.do], ["찾을 때", 0.48, 0.2], ["나타납니다", 0.66, 0.16]])];
 const MAKE = {
   store(R) {
-    R.shell(9, 2.9, 7.4, "#e6e6dd", "#e9ebe4", "#f1f2ec", 0.6);
-    R.tubes(3, 3, "#f2fff9", 2.4);
-    for (const x of [-2.1, 0, 2.1]) { R.shelf(x, -0.5, 3, 0.8, 1.45, 4, true); R.loot(x, 1.2, "선반 살펴보기"); }
-    R.fridge(0, -3.3, 8); R.loot(0, -2.6, "냉장고 열어 보기");
-    R.box(3.4, 0, 2.2, 0.7, 0.95, 2.4, "#cdbb9b", true); R.box(3.4, 0.95, 2.2, 0.76, 0.05, 2.5, "#f0ede2"); R.box(3.4, 1, 2.6, 0.36, 0.3, 0.36, "#3b4442"); R.glow(3.21, 1.08, 2.6, 0.02, 0.2, 0.28, "#9fe3d0", 1.3);
-    R.shelf(4.2, 2.2, 2.4, 0.4, 2.1, 5, true);
-    R.window(-2.4, 0.5, 3.66, 3.6, 2, Math.PI); R.exit(1.2, 3.62, 0);
-    R.box(-3.6, 0.75, 3.1, 1.4, 0.05, 0.5, "#c7a878", true); for (const x of [-4, -3.2]) R.B.cyl(x, 0, 2.6, 0.16, 0.16, 0.5, "#5c6b66", 0, 8);
-    R.light(0, 2, 1.4, "#effff6", 3.4, 13); R.light(0, 1.5, -1.9, "#cdf6ff", 1.6, 7);
-    R.slots = [[-3.7, 1.5], [-3.7, 0.4], [-3.7, -0.7], [2.2, 2.9], [-1, 2.8], [1, 2.4]]; R.bed(-3.4, 1.9, "의자를 붙이고 눈 붙이기");
-    R.amb = 1.15; R.fog = "#8fa39a"; R.fogDens = 0.03;
+    R.ends = ENDS;
+    R.shell(9, 2.7, 7.4, ["#d6d6d0", -1, 0.24], ["#e4e4de", -1, 0.7], ["#dfe0dc", -1, 0.9]); R.sunAmt = 0.8; for (const z of [-2.2, 0, 2.2]) for (const x of [-2.7, 0, 2.7]) R.panel(x, z, 1.2, 0.6, "#f6fbff", 5.2, !(x > 0 && z < 0 && R.r() < 0.6));
+    R.window("s", -2.35, 0.35, 4, 2.1, { n: 3, frame: "#3c4244" }); R.exit("s", 1.35, "glass"); R.window("s", 3.4, 1.05, 1.5, 1.4, { n: 1, frame: "#3c4244" });
+    R.fridge(-0.6, -3.34, 9); R.loot(-1.6, -2.7, "냉장고 열어 보기");
+    for (const [x, y, t, c] of [[-2.6, 2.36, "음료", "#1f5fa8"], [0.9, 2.36, "우유 · 커피", "#1f5fa8"]]) R.card(x, y, -3.0, 1.9, 0.22, 0, "band", poster(c, "#fff", [[t, 0.54, 0.075]]), 1.1);
+    R.gondola(-1.05, -1.42, 3.4); R.gondola(-1.05, 0.36, 3.4); R.loot(-0.2, -0.55, "선반 살펴보기", [-0.2, 0.52, -0.93, 0.2]); R.loot(-1.8, 1.25, "선반 살펴보기", [-1.8, 0.52, 0.85, -0.2]);
+    openCase(R, -4.05, -0.7, 2.5, Math.PI / 2, [["gimbap", 13, 3, 0.17, 0.15], ["banana", 22, 3, 0.1, 0.11], ["gimbap", 13, 2, 0.17, 0.15], ["tea", 24, 3, 0.09, 0.09]]); R.loot(-3.2, -0.7, "삼각김밥 고르기"); R.card(-4.1, 2.2, -0.7, 1.7, 0.26, Math.PI / 2, "dosi", poster("#d8452a", "#fff", [["도시락 · 삼각김밥", 0.54, 0.105]]), 1);
+    // 계산대
+    cabinet(R, 3.35, 0, 1.0, 3.0, 0.92, 0.62, -Math.PI / 2, { n: 4, col: "#e9e4d8", handle: "", solid: true }); R.m("laminate", 0.5).box(3.35, 0.92, 1.0, 0.7, 0.035, 3.08, "#e6c49a"); R.card(3.03, 0.48, 1.0, 2.9, 0.5, -Math.PI / 2, "front", (g, w, h) => { g.fillStyle = "#1c5d49"; g.fillRect(0, 0, w, h); g.fillStyle = "#f3d23f"; g.fillRect(0, h * 0.86, w, h * 0.14); g.fillStyle = "#fff"; g.font = `${h * 0.42}px ${FONT.black}`; g.fillText("새벽편의점", w / 2, h * 0.46); }, 0.12);
+    monitor(R, 3.38, 0.955, 1.5, Math.PI / 2 + 0.25, screen.pos); R.m(-1, 0.5).box(3.18, 0.955, 1.0, 0.09, 0.05, 0.16, "#1c1f21", false, 0.3); R.row("hotpack", 3.18, 0.955, 0.45, 5, 1, 0.03, 0.1, -Math.PI / 2, 0); R.loot(2.7, 0.4, "계산대 살펴보기", [3.2, 0.955, 0.12, -1.3]);
+    // 온장고: 따뜻한 캔커피
+    R.m(-1, 0.4).box(3.4, 0.955, 2.18, 0.42, 0.5, 0.56, "#b3261c"); R.box(3.2, 1.0, 2.18, 0.03, 0.4, 0.5, "#241512"); R.glow(3.24, 1.42, 2.18, 0.03, 0.01, 0.46, "#ffb060", 5); R.light(3.0, 1.3, 2.18, "#ffa858", 1.1, 2); for (const y of [1.005, 1.2]) R.row("coffee", 3.16, y, 2.18, 7, 1, 0.066, 0.1, -Math.PI / 2, 0.12); R.card(3.17, 1.5, 2.18, 0.5, 0.09, -Math.PI / 2, "hot", poster("#b3261c", "#ffe2b0", [["따뜻한 음료", 0.55, 0.14]]), 0.9);
+    R.wallShelf(4.27, 1.1, 2.9, -Math.PI / 2, 5, 2); R.card(4.42, 2.24, 1.1, 2.7, 0.3, -Math.PI / 2, "smoke", poster("#20272b", "#e8ecec", [["담배 · 충전 · 택배", 0.54, 0.07]]), 0.9);
+    // 창가 자리
+    R.m("laminate", 0.45).box(-2.95, 0.98, 3.42, 2.8, 0.04, 0.46, "#e6c49a"); R.m(-1, 0.6); for (const x of [-4.2, -1.75]) R.box(x, 0, 3.45, 0.04, 0.98, 0.36, "#3b4143"); R.solid(-2.95, 3.45, 2.8, 0.4); for (const x of [-3.9, -3.2, -2.5]) stool(R, x, 2.92, "#d3cabb", 0.7, 0.16);
+    R.m(-1, 0.35).box(-4.2, 0.0, 2.1, 0.5, 0.9, 0.9, "#cfcabd", true); R.m(-1, 0.3).box(-4.2, 0.9, 1.88, 0.42, 0.28, 0.4, "#1b1e20"); R.glow(-3.985, 1.1, 2.02, 0.004, 0.035, 0.07, "#6fe0ff", 3); R.m(-1, 1.25).cyl(-4.2, 0.9, 2.36, 0.12, 0.12, 0.4, "#c6cac9", 28); R.glow(-4.08, 1.06, 2.36, 0.01, 0.015, 0.015, "#ff5030", 5); R.row("ramen", -2.6, 1.02, 3.4, 1, 1, 0.1, 0.1, 0.4, 0);
+    R.card(-4.485, 1.75, 2.15, 0.62, 0.84, Math.PI / 2, "ad", poster("#efe6cf", "#b3261c", [["컵라면은", 0.2, 0.13, "#2a2622"], ["3분", 0.44, 0.42], ["기다려 주세요", 0.7, 0.115, "#2a2622"], ["면이 먼저 사라질 수 있습니다", 0.86, 0.055, "#6a6257", FONT.do]]));
+    for (const [x, t] of [[-2.2, "1+1"], [0.1, "2+1"]]) hang(R, x, 2.1, 1.35, 0.46, 0.24, 0, poster("#f3d23f", "#b3261c", [[t, 0.55, 0.42]]), 0.25);
+    R.put("WetFloorSign_01", 2.35, 0, -1.7, 0.7); R.put("trashbag", 4.15, 0, 3.2, 0.5, 0.9); R.put("plastic_crate_02", 2.6, 0, -2.75, 0.1); R.put("plastic_crate_02", 2.6, 0.24, -2.75, -0.06);
+    R.bed(-2.9, 2.5, "의자를 붙이고 눈 붙이기"); R.slots = [[-2.1, 3.36, 1.02], [-1.75, 2.6], [-0.7, 3.2], [0, 3.25], [2.5, 3.2], [1.6, -2.4]]; R.amb = 0.12; R.exp = 0.92; 
   },
   pharm(R) {
-    R.shell(7.2, 2.9, 6, "#dcded3", "#e8ece2", "#f0f2ea", 0.6);
-    R.tubes(2, 2, "#f3fff6", 2.2);
-    R.box(0, 0, -0.9, 5, 1, 0.7, "#a9c7b6", true); R.box(0, 1, -0.9, 5.1, 0.05, 0.78, "#f3f1e8"); R.solid(-2.95, -0.9, 1, 0.7);
-    for (const x of [-2.2, 0, 2.2]) R.shelf(x, -2.75, 2.1, 0.4, 2.3, 7);
-    R.glow(0, 2.3, -2.9, 0.18, 0.5, 0.05, "#3fae74", 1.8); R.glow(0, 2.46, -2.9, 0.5, 0.18, 0.05, "#3fae74", 1.8);
-    R.shelf(-3.25, 0.9, 2.4, 0.45, 1.6, 5, true); R.loot(-2.7, 0.9, "약장 살펴보기"); R.loot(1, -0.2, "계산대 살펴보기");
-    R.box(2.6, 0, 1.2, 0.6, 0.42, 2, "#8a6a48", true); R.bed(2.2, 1.2, "대기 의자에 눕기");
-    R.window(2, 0.6, 2.96, 2.4, 1.8, Math.PI); R.exit(-0.6, 2.92, 0);
-    R.light(0, 2.5, 0.6, "#f3fff2", 4, 11); R.amb = 1.1;
-    R.slots = [[-2.6, 2.3], [0.8, 2.4], [1.5, 0.2], [-1.6, 0.4], [-0.4, 0.4], [3.1, 2.5]];
+    R.shell(7.2, 2.7, 6, ["#cfd2cc", -1, 0.26], ["#e6e8e2", -1, 0.75], ["#e2e4df", -1, 0.9]); for (const z of [-1.6, 1.4]) for (const x of [-1.9, 1.9]) R.panel(x, z, 1.2, 0.6, "#f7fcff", 7);
+    R.window("s", 2, 0.5, 2.6, 1.95, { n: 2, frame: "#dcdedb" }); R.exit("s", -0.7, "glass");
+    cabinet(R, 0.4, 0, -0.95, 5, 0.98, 0.6, 0, { n: 5, col: "#f1f1ec", handle: "", solid: true }); R.m("concrete", 0.35).box(0.4, 0.98, -0.95, 5.08, 0.04, 0.7, "#fff"); R.card(0.4, 0.5, -0.632, 4.9, 0.42, 0, "f", poster("#0f7a53", "#fff", [["처방전 받는 곳", 0.54, 0.05]])); R.solid(-2.9, -0.95, 1.4, 0.5);
+    R.wallShelf(-1.9, -2.78, 3.2, 0, 6, 1); R.wallShelf(1.6, -2.78, 3.6, 0, 6, 4); R.card(-0.15, 2.45, -2.95, 1.5, 0.34, 0, "yak", poster("#f7f7f2", "#c8291c", [["약", 0.54, 0.17]]), 1.3);
+    R.wallShelf(-3.38, 1.1, 2.6, Math.PI / 2, 5, 0); R.loot(-2.7, 1.1, "약장 살펴보기", [-3.18, 0.88, 1.1, 1.5]); monitor(R, 1.6, 1.02, -1.0, 0.2, null); R.loot(-0.4, -0.2, "계산대 살펴보기", [-0.4, 1.02, -0.78, 0.2]); R.row("hotpack", 0.5, 1.02, -0.75, 6, 1, 0.13, 0.1, 0, 0.1); R.row("tea", -1.6, 1.02, -0.8, 5, 2, 0.08, 0.08, 0, 0.1);
+    R.m(-1, 0.5).box(3.25, 0.36, 0.7, 0.5, 0.05, 2.6, "#5b6360"); for (const z of [-0.4, 1.8]) R.box(3.25, 0, z, 0.4, 0.36, 0.05, "#8d9391"); R.solid(3.25, 0.7, 0.55, 2.6); cloth(R, 3.25, 0.41, 0.7, 0.5, 2.6, 0.07, "#3e6b60", { mess: 0.003, edge: 0.05 }); pillow(R, 3.25, 0.47, -0.3, 1.57, "#d8d3c4"); R.bed(2.7, 0.9, "대기 의자에 눕기");
+    R.put("potted_plant_01", 3.1, 0, 2.45, 0.6, 1, 0.6); clock(R, 3.58, 2.1, 0.7, "e"); R.card(3.58, 1.45, -1.9, 0.6, 0.84, "e", "p", poster("#e9f0ec", "#0f7a53", [["잠이", 0.2, 0.17], ["안 올 때", 0.38, 0.17], ["억지로 자지 마세요.", 0.62, 0.075, "#333", FONT.do], ["밤이 알아서 갑니다.", 0.72, 0.075, "#333", FONT.do]]));
+    R.m(-1, 0.35).box(-3.25, 0, 2.62, 0.34, 1.05, 0.34, "#e8eae7", true); R.cyl(-3.25, 1.05, 2.62, 0.13, 0.14, 0.34, "#8fb8cc", 26); R.m(-1, 0.4).box(-3.25, 0.78, 2.44, 0.2, 0.12, 0.02, "#2a2e30");
+    R.slots = [[2.4, 2.3], [1.6, 2.5], [3.25, 1.7, 0.47], [-2.2, 2.4], [2.2, -0.3], [-1.6, 2.5]]; R.amb = 0.12; R.exp = 0.95;
   },
   mart(R) {
-    R.shell(30, 4.4, 22, "#d9dad0", "#dfe2d8", "#c9cdc6", 1);
-    for (let i = 0; i < 5; i++) for (let j = 0; j < 6; j++) R.glow(-12.5 + j * 5, 4.1, -8.6 + i * 4.3, 2.6, 0.06, 0.24, "#f1fff6", R.r() < 0.35 ? 0.12 : 2);
-    for (let i = 0; i < 7; i++) for (const z of [-5.2, 2]) { R.shelf(-11.4 + i * 3.6, z, 5.6, 1, 2, 5, true); if ((i + (z > 0)) % 2 === 0) R.loot(-10.4 + i * 3.6, z, "진열대 살펴보기"); }
-    R.fridge(0, -10.6, 26); R.loot(-6, -9.8, "냉장 진열대 살펴보기"); R.loot(6, -9.8, "냉장 진열대 살펴보기");
-    for (let i = 0; i < 4; i++) { const x = -9 + i * 4; R.box(x, 0, 8, 0.8, 0.9, 2.2, "#7f9a90", true); R.glow(x, 1.6, 7.2, 0.4, 0.4, 0.08, i === 1 ? "#ffc45e" : "#55605c", i === 1 ? 2 : 0.4); R.B.cyl(x, 0.9, 7.2, 0.03, 0.03, 0.7, "#6b7370", 0, 5); }
-    for (let i = 0; i < 5; i++) { const x = 8.4 + i * 0.5, z = 9; for (const [w, h, d, y] of [[0.42, 0.03, 0.8, 0.35], [0.42, 0.4, 0.03, 0.35], [0.03, 0.4, 0.8, 0.35]]) R.box(x, y, z, w, h, d, "#9aa6a2"); }
-    R.solid(9.4, 9, 2.6, 0.9);
-    R.box(12.6, 0, 6, 3.6, 0.5, 2, "#c7b28d", true); R.bed(12, 7.4, "매대 위 이불에 눕기"); R.box(12.6, 0.5, 6, 3.4, 0.16, 1.8, "#c9d7cf");
-    R.window(-10, 0.6, 10.94, 6, 2.6, Math.PI); R.exit(3, 10.92, 0);
-    for (const [x, z] of [[-9, 0], [3, -5], [9, 4], [-4, 8]]) R.light(x, 3.6, z, "#f2ffee", 14, 20);
-    R.amb = 0.85; R.fog = "#7d8a82"; R.fogDens = 0.028;
-    R.slots = [[10.4, 8.6], [13.8, 8.4], [14, 3.8], [11, 3.9], [9.6, 5.6], [12.4, 9.6]];
+    R.ends = ENDS;
+    R.shell(30, 4.4, 22, ["#c9cac3", -1, 0.24], ["#dddcd4", -1, 0.75], ["#8f928f", "concrete", 1]);
+    for (let i = 0; i < 6; i++) for (const z of [-7.8, -3.6, 0.6, 4.8, 8.8]) { const dead = R.r() < 0.2; R.tube(-12.6 + i * 5, z, 2.4, 0, "#f2faff", dead ? 0 : 15, 4.1); }
+    R.fridge(-1, -10.6, 27, 0, "flat"); R.loot(-6, -9.8, "냉장 진열대 살펴보기"); R.loot(6, -9.8, "냉장 진열대 살펴보기"); R.card(-1, 3.0, -10.9, 14, 0.9, 0, "cold", poster("#17496f", "#fff", [["냉장 · 냉동", 0.54, 0.045]]), 0.7);
+    const AISLE = ["라면 · 통조림", "과자 · 빵", "음료", "커피 · 차", "생활용품", "문구 · 완구"]; for (let i = 0; i < 7; i++) for (const z of [-5.2, 2]) { const x = -11.4 + i * 3.6; R.gondola(x, z, 5.6, Math.PI / 2, 5); if ((i + (z > 0 ? 1 : 0)) % 2 === 0) R.loot(x + 1, z, "진열대 살펴보기", [x + 0.55, 0.88, z, 1.4]); } AISLE.forEach((t, i) => hang(R, -9.6 + i * 3.6, 3.1, -1.6, 1.7, 0.52, 0, poster("#f4f4ef", "#1e2a2f", [[String(i + 1), 0.52, 0.0, "#1e2a2f"], [t, 0.55, 0.16]]), 0.3));
+    for (let i = 0; i < 4; i++) { const x = -9 + i * 4, on = i === 1; cabinet(R, x, 0, 8, 2.6, 0.82, 0.7, -Math.PI / 2, { n: 3, col: "#d9d4c6", handle: "", solid: true }); R.m(-1, 0.6).box(x, 0.82, 8.4, 0.5, 0.02, 1.6, "#1b1d1e"); R.m(-1, 1.25).box(x, 0.82, 7.2, 0.62, 0.02, 0.8, "#b7bbba"); monitor(R, x + 0.1, 0.84, 7.3, Math.PI / 2, on ? screen.pos : null); R.m(-1, 0.4).cyl(x - 0.2, 0.84, 6.85, 0.02, 0.02, 1.1, "#8c9191", 10); R.card(x - 0.2, 2.05, 6.87, 0.34, 0.34, 0, "no", poster(on ? "#f2c233" : "#8a8f8f", on ? "#231c08" : "#d8dcdc", [[String(i + 1), 0.54, 0.62]]), on ? 1.6 : 0); R.card(x - 0.2, 2.05, 6.83, 0.34, 0.34, Math.PI, "no", poster(on ? "#f2c233" : "#8a8f8f", on ? "#231c08" : "#d8dcdc", [[String(i + 1), 0.54, 0.62]]), on ? 1.6 : 0); }
+    // 과일
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) { const x = 13.6, z = -6.2 + i * 2.6 + j * 1.05; R.m("laminate", 0.8).box(x, 0, z, 1.5, 0.62, 0.98, "#c9a578"); const c = FRUIT[(i * 2 + j) % 4]; for (let a = 0; a < 9; a++) for (let b = 0; b < 6; b++) if (R.r() > 0.08) R.P.m(-1, 0.35), R.P.blob(x - 0.62 + a * 0.155, 0.68 + (R.r() < 0.4 ? 0.07 : 0), z - 0.39 + b * 0.155, 0.076, 0.07, 0.076, c); } R.solid(13.6, -3.1, 1.6, 7.4); hang(R, 13.2, 2.9, -3.1, 1.6, 0.5, Math.PI / 2, poster("#3a6b2c", "#fff", [["과일 · 채소", 0.54, 0.17]]), 0.3); R.loot(12.4, -3, "과일 상자 살펴보기", [12.95, 0.62, -3.15, -1.2]);
+    // 카트
+    for (let i = 0; i < 6; i++) { const x = 8.2 + i * 0.32, z = 9.4, y = 0.42; R.m(-1, 1.3); for (let k = 0; k < 7; k++) { R.P.box(x - 0.24, y + k * 0.075, z, 0.006, 0.006, 0.84, "#b4b9b8"); R.P.box(x + 0.24, y + k * 0.075, z, 0.006, 0.006, 0.84, "#b4b9b8"); R.P.box(x, y + k * 0.075, z - 0.42, 0.48, 0.006, 0.006, "#b4b9b8"); } for (let k = 0; k < 9; k++) { R.P.box(x - 0.24, y, z - 0.4 + k * 0.1, 0.006, 0.46, 0.006, "#b4b9b8"); R.P.box(x + 0.24, y, z - 0.4 + k * 0.1, 0.006, 0.46, 0.006, "#b4b9b8"); R.P.box(x, y, z - 0.4 + k * 0.1, 0.48, 0.006, 0.006, "#b4b9b8"); } for (const [a, b] of [[-0.22, -0.36], [0.22, -0.36], [-0.22, 0.36], [0.22, 0.36]]) { R.P.box(x + a, 0.06, z + b, 0.02, 0.36, 0.02, "#a4a9a8"); R.m(-1, 0.6).cyl(x + a, 0, z + b, 0.045, 0.045, 0.06, "#1c1e1f", 12); R.m(-1, 1.3); } R.m(-1, 0.5).box(x, 0.98, z + 0.46, 0.5, 0.035, 0.035, "#c8452c"); } R.solid(9, 9.4, 2.3, 1);
+    // 침구 매대
+    bed(R, 12.6, 5.6, -Math.PI / 2, { w: 1.6, duvet: "#a8b7a2", stripe: "#dfe3d6" }); R.bed(11, 5.6, "매대 위 이불에 눕기"); hang(R, 12.6, 2.6, 5.6, 1.4, 0.46, -Math.PI / 2, poster("#f4f4ef", "#1e2a2f", [["누워 보세요", 0.54, 0.17]]), 0.3); for (const z of [3.7, 7.6]) cabinet(R, 14.4, 0, z, 1.5, 0.5, 0.6, -Math.PI / 2, { n: 1, lay: "laminate", col: "#fff", rough: 0.8, solid: true });
+    R.window("s", -10, 0.3, 6, 3, { n: 4, frame: "#3c4244" }); R.exit("s", 3, "glass"); R.put("trashbag", 5.4, 0, 10.2, 0.4); R.put("cardboard_box_01", -14, 0, 9.6, 0.4, 1.2); R.put("cardboard_box_01", -14, 0.41, 9.6, 0.1, 1.1);
+    R.slots = [[10.4, 8.0], [14.4, 3.7, 0.5], [14.4, 7.6, 0.5], [10.6, 3.6], [9.8, 5.2], [11.6, 8.2]]; R.amb = 0.1; R.exp = 0.95;
   },
   dept(R) {
-    R.shell(28, 9, 30, "#e2d8c2", "#d9ccb2", "#cbbd9f", 2);
-    for (let i = 0; i < 4; i++) for (const x of [-7, 7]) { const z = -10.5 + i * 7; R.B.cyl(x, 0, z, 0.55, 0.55, 9, "#efe6d2", 0, 14, false); R.solid(x, z, 1, 1); R.glow(x, 7.9, z, 1.4, 0.05, 1.4, "#ffdf9f", 1); }
-    for (let i = 0; i < 40; i++) { const a = R.r() * 6.28, q = Math.sqrt(R.r()) * 2; R.glow(Math.cos(a) * q, 5.6 + R.r() * 2.4, Math.sin(a) * q - 1, 0.07, 0.3, 0.07, "#ffe6b0", 2.6); }
-    for (const x of [-1.4, 1.4]) { for (let i = 0; i < 16; i++) R.box(x, i * 0.28, -7 - i * 0.44, 1.4, 0.28, 0.46, i % 2 ? "#5a6361" : "#6d7775"); for (const s of [-0.78, 0.78]) for (let i = 0; i < 16; i++) R.box(x + s, i * 0.28 + 0.2, -7 - i * 0.44, 0.08, 0.85, 0.46, "#a9b9b3"); }
-    R.solid(0, -10.5, 4.6, 8);
-    const MANN = R.r.pick([5, 6, 7]);
-    for (let i = 0; i < MANN; i++) {
-      const x = R.r.pick([-10.5, 10.5]) + R.r.range(-1, 1), z = -9 + i * 3.2, c = R.r.pick(["#7d8f86", "#a5553f", "#c7a25a", "#4d6a7d", "#d8cdb6"]), y = 0.24;
-      R.box(x, 0, z, 1.1, 0.24, 1.1, "#f3ead6"); R.solid(x, z, 0.9, 0.9);
-      R.B.cyl(x, y, z, 0.05, 0.05, 0.75, "#efe6da", 0, 6); R.B.cyl(x, y + 0.45, z, 0.34, 0.2, 0.7, c, 0, 10); R.B.cyl(x, y + 1.02, z, 0.19, 0.2, 0.45, c, 0, 10); R.B.cyl(x, y + 1.45, z, 0.05, 0.05, 0.14, "#efe6da", 0, 6); R.B.blob(x, y + 1.7, z, 0.11, 0.15, 0.12, "#efe6da");
-    }
-    for (const [x, z] of [[-4, 5], [4, 5], [-4, 0.5], [4, 0.5]]) { R.box(x, 0, z, 2.4, 0.95, 1, "#efe3c8", true); R.glow(x, 0.7, z, 2.3, 0.22, 0.9, "#fff1cf", 0.9); for (let i = 0; i < 9; i++) R.B.cyl(x - 1 + i * 0.25, 0.95, z + R.r.range(-0.3, 0.3), 0.05, 0.04, R.r.range(0.1, 0.24), R.r.pick(PACK), 0, 6); R.loot(x, z + 1, "진열장 살펴보기"); }
-    R.box(-11, 0, 8, 2, 0.45, 3.4, "#b9977a", true); R.box(-11, 0.45, 8, 1.9, 0.18, 3.2, "#e6ded0"); R.box(-11, 0.62, 6.9, 1.4, 0.16, 0.6, "#fbf7ee"); R.bed(-9.4, 8, "침구 코너에 눕기");
-    R.window(6, 0.4, 14.94, 8, 5, Math.PI); R.window(-6, 0.4, 14.94, 8, 5, Math.PI); R.exit(0, 14.92, 0);
-    R.light(0, 6.4, -1, "#ffe2ae", 60, 26); for (const [x, z] of [[-9, 8], [9, 6], [-9, -6], [9, -8]]) R.light(x, 5, z, "#ffdca6", 18, 16);
-    R.amb = 0.75; R.fog = "#a8956f"; R.fogDens = 0.02;
-    R.slots = [[-9.4, 10.4], [-12.8, 10.4], [-9.2, 6], [-12.8, 5.4], [-7, 9.6], [-10.8, 11]];
+    R.shell(28, 9, 30, ["#cfc8ba", -1, 0.13], ["#ded7c8", -1, 0.8], ["#e2dccf", -1, 0.9], "#7b6a50"); const G = "#c9a85e";
+    for (let i = 0; i < 4; i++) for (const x of [-7, 7]) { const z = -10.5 + i * 7; R.m("granite", 0.5).cyl(x, 0, z, 0.62, 0.62, 0.4, "#fff", 36); R.m("concrete", 0.32).cyl(x, 0.4, z, 0.52, 0.52, 8.2, "#fffaf0", 40); R.m(-1, 1.2).cyl(x, 0.4, z, 0.57, 0.57, 0.06, G, 40).cyl(x, 7.9, z, 0.58, 0.66, 0.14, G, 40); R.solid(x, z, 1.15, 1.15); R.glow(x, 8.06, z, 1.3, 0.02, 1.3, "#ffdf9f", 2); R.light(x, 7.7, z + 0.9, "#ffe6c6", 14, 9); }
+    // 이층 난간
+    R.m("plaster", 1); for (const x of [-11, 11]) R.box(x, 4.4, 0, 6, 0.42, 30, "#e2d7c2"); R.box(0, 4.4, -13, 16, 0.42, 4, "#e2d7c2"); R.m(-1, 1.2); for (const x of [-8, 8]) { R.box(x, 5.78, 1.5, 0.06, 0.05, 25, G); R.Gl.box(x, 4.84, 1.5, 0.015, 0.94, 25, "#cfe0dc"); } R.box(0, 5.78, -11, 16, 0.05, 0.06, G); for (const s of [-1, 1]) R.Gl.box(s * 5.2, 4.84, -11, 5.6, 0.94, 0.015, "#cfe0dc"); for (let i = 0; i < 6; i++) for (const x of [-10.6, 10.6]) { R.glow(x, 4.385, -11 + i * 4.8, 0.5, 0.02, 0.5, "#ffe9c4", 3); R.light(x, 4.2, -11 + i * 4.8, "#ffeed6", 7, 7, false); }
+    // 샹들리에
+    R.m(-1, 1.2).cyl(0, 8.5, -1, 1.7, 1.7, 0.08, G, 48); for (let i = 0; i < 230; i++) { const a = R.r() * 6.283, q = Math.sqrt(R.r()) * 1.6, l = 0.6 + (1 - q / 1.6) * 2.1 + R.r() * 0.5; R.m(-1, 0.4); R.P.box(Math.cos(a) * q, 8.5 - l, Math.sin(a) * q - 1, 0.004, l, 0.004, "#b9b2a0"); R.glow(Math.cos(a) * q, 8.5 - l - 0.1, Math.sin(a) * q - 1, 0.03, 0.1, 0.03, "#ffe2a6", 4.5); } R.light(0, 6.6, -1, "#ffeacb", 46, 17);
+    // 멈춘 에스컬레이터
+    for (const x of [-1.25, 1.25]) { const n = 24, y1 = 4.4, z0 = -2.6, z1 = -11.24, dz = (z0 - z1) / n; for (let i = 0; i < n; i++) { R.m(-1, 1.45).box(x, (i * y1) / n - 0.1, z0 - (i + 0.5) * dz, 1.0, y1 / n + 0.1, dz, "#6e7475"); R.m(-1, 0.6).box(x, ((i + 1) * y1) / n, z0 - i * dz - 0.02, 1.0, 0.003, 0.035, "#d9b13a"); } for (const s of [-0.62, 0.62]) { R.m(-1, 1.3).slab(x + s, -0.1, z0 + 0.3, y1 - 0.1, z1 + 0.3, 0.2, 0.5, "#b4b8b6"); R.m(-1, 0.4).slab(x + s, 0.98, z0 + 0.3, y1 + 0.98, z1 + 0.3, 0.075, 0.07, "#131516"); R.box(x + s, 0.98, z0 + 0.62, 0.075, 0.075, 0.66, "#131516"); R.m(-1, 1.3).box(x + s, 0, z0 + 0.62, 0.2, 0.3, 0.7, "#b4b8b6"); R.glow(x + s, 0.01, z0 + 1.0, 0.02, 0.3, 0.01, "#ffe6b0", 1); const g = [], q = 12; for (let i = 0; i < q; i++) { const a = i / q; R.Gl.box(x + s, a * y1 + 0.4 + (y1 / q) * 0.5, z0 + 0.3 - (a + 0.5 / q) * (z0 - z1), 0.012, 0.6, (z0 - z1) / q, "#cfe0dc"); g.push(a); } } } R.solid(0, -7, 4, 9.4);
+    // 벽을 따라 선 매장
+    const SHOP = ["모자", "신사복", "코트", "향수", "구두", "시계", "가방", "장갑"]; let q = 0; for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { const x = s * 13.55, z = -11.4 + i * 5.2, f = (-s * Math.PI) / 2; if (s < 0 && i === 3) { q++; continue; } R.m("laminate", 0.7).box(x + s * 0.2, 0, z, 0.3, 3.1, 4.1, "#a58a72"); for (const e of [-1, 1]) R.box(x - s * 0.1, 0, z + e * 2.1, 0.75, 3.3, 0.16, "#e9e2d2"); R.box(x - s * 0.1, 3.1, z, 0.75, 0.62, 4.36, "#efe9da"); R.card(x - s * 0.485, 3.41, z, 2.4, 0.4, f, "sh" + q, poster("#efe9da", "#3a2a18", [[SHOP[q++], 0.55, 0.15]]), 0.55); R.glow(x - s * 0.1, 3.08, z, 0.1, 0.02, 3.9, "#fff0d2", 5); for (const e of [-1.2, 0, 1.2]) R.light(x - s * 0.4, 2.9, z + e, "#ffefd2", 5.5, 5, false); R.m(-1, 1.2); for (const y of [1.5, 2.0, 2.5]) { R.box(x - s * 0.08, y, z, 0.3, 0.02, 3.9, "#c9a85e"); for (let k = 0; k < 11; k++) if (R.r() > 0.15) { R.m(-1, 0.7); const u = z - 1.75 + k * 0.35, c = R.r.pick(["#6d3328", "#22303d", "#c9bda6", "#2a2623", "#b98a52", "#8f2f2a"]); q % 2 ? R.P.soft(x - s * 0.08, y + 0.02, u, 0.2, R.r.range(0.14, 0.24), 0.24, 0.04, c, 0, 0, 2) : R.cyl(x - s * 0.08, y + 0.02, u, 0.09, 0.07, R.r.range(0.08, 0.2), c, 22); R.m(-1, 1.2); } } rack(R, x - s * 0.55, z, f + Math.PI / 2 - Math.PI / 2, 3.2); }
+    // 마네킹. 모두 같은 곳을 본다.
+    const LOOK = [{ coat: "#6d5b46", long: 0.42 }, { coat: "#8f2f2a", long: 0.5, thin: 0.92 }, { coat: "#22303d", pants: "#17191b", long: 0.86 }, { coat: "#c9bda6", long: 0.36, thin: 0.92 }, { coat: "#3f5145", long: 0.8, puffy: true }, { coat: "#1c1d1f", long: 0.4, arms: "front" }], n = R.r.pick([5, 6, 7]);
+    for (let i = 0; i < n; i++) { const x = (i % 2 ? 1 : -1) * (9.4 + R.r.range(-0.5, 0.5)), z = -8.5 + i * 2.5; mannequin(R, x, z, Math.atan2(-x, -14 - z), LOOK[i % 6]); }
+    for (const [x, z, r] of [[-3.8, 5, 0], [3.8, 5, 0], [-3.8, 1.4, Math.PI], [3.8, 1.4, Math.PI]]) { glassCase(R, x, z, 2.4, r, at => { for (let i = 0; i < 9; i++) { const [a, b] = at(-0.95 + i * 0.24, R.r.range(-0.12, 0.12)); R.m(-1, R.r() < 0.5 ? 0.12 : 1.2); R.cyl(a, 0.512, b, 0.03, 0.025, R.r.range(0.06, 0.16), R.r.pick(["#c7a24c", "#8f2f2a", "#d8d4c8", "#27434a", "#b98a72"]), 20); R.cyl(a, 0.66, b, 0.012, 0.012, 0.03, "#d8c48a", 12); } }); }
+    R.loot(-3.8, 5.9, "진열장 살펴보기", [-3.8, 1.03, 5.1, 0.2]); R.loot(3.8, 5.9, "진열장 살펴보기", [3.6, 1.03, 5.1, -0.3]); R.loot(-3.8, 0.5, "진열장 살펴보기"); R.loot(3.8, 0.5, "진열장 살펴보기");
+    // 침구 코너
+    bed(R, -11.6, 9, Math.PI / 2, { w: 1.7, l: 2.1, duvet: "#7d3a34", stripe: "#c9b48a" }); R.bed(-9.9, 9, "침구 코너에 눕기"); R.m(-1, 0.95).box(-11, 0.004, 9, 4.4, 0.012, 4.6, "#6b4a3c"); R.put("drawer_cabinet", -13.4, 0, 6.6, Math.PI / 2, 1, 0.9); R.put("sofa_02", 11.6, 0, 8.4, -Math.PI / 2, 1.1, 0.9); R.put("throw_pillows_01", 11.55, 0.45, 8.1, -1.4, 0.9); R.put("potted_plant_01", 12.8, 0, 11.6, 1, 1.5, 0.5); R.put("potted_plant_01", -6, 0, 13.6, 2, 1.7, 0.5); R.put("potted_plant_01", 6, 0, 13.6, 0.3, 1.7, 0.5); R.put("desk_lamp_arm_01", -13.4, 1.88, 6.6, 1.2, 0.8);
+    for (const [x, t] of [[-9, "침구"], [9, "여성 · 남성"]]) hang(R, x, 3.5, 4, 1.9, 0.5, 0, poster("#2c241a", "#e9cf94", [[t, 0.54, 0.16]]), 0.7); R.card(0, 3.45, -10.96, 5.4, 0.8, 0, "open", poster("#d8cdb8", "#7c1f1a", [["개점 전입니다", 0.54, 0.1]]), 0.12);
+    R.window("s", 7.4, 0.3, 8, 6.4, { n: 4, frame: "#8f7a4c" }); R.window("s", -7.4, 0.3, 8, 6.4, { n: 4, frame: "#8f7a4c" }); R.exit("s", 0, "glass");
+    R.slots = [[-9.6, 11.2], [-13, 11.4], [-13.4, 6.4, 1.88], [-9.2, 6.6], [-12.4, 11.6], [-10.6, 11.6]]; R.amb = 0.14; R.exp = 1.5;
   },
   sauna(R) {
-    R.shell(18, 3, 14, "#d2a566", "#d9b98a", "#c49b62", 0);
-    for (let i = 0; i < 17; i++) R.F.box(-8.8 + i * 1.08, 0.002, 0, 0.02, 0.002, 14, "#a87f49");
-    for (const [x, c] of [[-6, "#ff9a4a"], [0, "#ffb45e"], [6, "#9fd8e2"]]) {
-      R.B.blob(x, 0.2, -5.6, 2.3, 2.5, 1.9, "#b9794a", 0, 0.03, x); R.solid(x, -5.8, 4, 2.6);
-      R.box(x, 0, -3.95, 1.2, 1.35, 0.5, "#8a5a36"); R.glow(x, 0.08, -3.68, 0.86, 1.05, 0.03, c, 1.7); R.light(x, 0.9, -3, c, 8, 6);
+    R.shell(18, 3, 14, ["#e4ecf6", "laminate", 0.75], ["#d3dbe6", "laminate", 1], ["#e6dcc8", -1, 0.95], "#5a4634"); R.exp = 1.15; R.warm = true;
+    // 가마 세 채
+    for (const [x, c, t, q] of [[-6, "#ff8a3c", "불가마", "89도"], [0, "#ffb066", "황토방", "54도"], [6, "#a9dcf0", "얼음방", "3도"]]) {
+      R.m("plaster", 1.1); for (let k = 0; k < 22; k++) { const g = t => Math.sin(t * 1.5708), a = g(k / 22), b = g((k + 1) / 22), f = v => 2.35 * Math.sqrt(Math.max(0, 1 - v * v)) ** 0.8; R.P.cyl(x, a * 2.62, -5.75, f(a), f(b), (b - a) * 2.62, "#c98f66", 0, 48, false); } R.solid(x, -5.75, 4.3, 3.9);
+      R.m("laminate", 0.9); for (const s of [-1, 1]) R.box(x + s * 0.56, 0, -3.4, 0.16, 1.5, 0.62, "#e2b084"); R.box(x, 1.5, -3.4, 1.34, 0.16, 0.66, "#e2b084"); R.m(-1, 0.9).box(x, 0, -3.36, 0.98, 1.5, 0.14, "#120b07"); R.P.m(-2, 1); R.P.box(x, 0.04, -3.27, 0.94, 1.44, 0.02, c, 1.5); R.light(x, 0.9, -2.7, c, 6, 5); R.card(x, 1.86, -3.06, 0.98, 0.3, 0, "k", poster("#3b2415", "#f4dcae", [[`${t}  ${q}`, 0.54, 0.145]]), 0.25);
     }
-    for (let i = 0; i < 9; i++) { const x = -6.6 + (i % 5) * 3.1, z = i < 5 ? 0 : 3; if (i === 7) continue; R.box(x, 0.01, z, 0.95, 0.06, 1.9, R.r.pick(["#c56b52", "#d9a35c", "#8fae9c"])); R.box(x, 0.06, z - 0.75, 0.42, 0.16, 0.26, "#a56f3e"); }
-    R.bed(-0.4, 3, "매트에 눕기"); R.bed(-6.6, 0.4, "매트에 눕기");
-    TV(R, 8.86, 1.5, 0.5, -Math.PI / 2);
-    R.box(6.8, 0, 5.6, 3.4, 1, 0.8, "#a8703f", true); R.fridge(6.8, 6.7, 4, Math.PI); R.loot(5.6, 4.8, "매점 살펴보기"); for (let i = 0; i < 14; i++) R.B.blob(5.6 + (i % 7) * 0.17, 1.08, 5.45 + Math.floor(i / 7) * 0.2, 0.065, 0.085, 0.065, "#a9774f"); R.loot(7.6, 4.8, "달걀 바구니 살펴보기");
-    for (let i = 0; i < 9; i++) { R.box(-8.75, 0, -1.8 + i * 0.6, 0.45, 1.9, 0.56, i % 2 ? "#b88b52" : "#c0945a"); R.G.box(-8.51, 1.5, -1.8 + i * 0.6, 0.01, 0.08, 0.14, rgb("#ffe9b8")); } R.solid(-8.75, 0.6, 0.5, 5.4); R.loot(-7.9, 1.6, "락커 열어 보기");
-    R.exit(-4, 6.92, 0); R.window(-7, 1.1, 6.94, 2.2, 1.2, Math.PI);
-    R.light(0, 2.6, 2, "#ffd49a", 11, 16); R.light(6, 2.5, 4, "#ffdca8", 6, 8);
-    for (const x of [-5, 0, 5]) R.glow(x, 2.92, 2, 0.9, 0.06, 0.9, "#ffdfa8", 1.8);
-    R.amb = 0.95; R.fog = "#c99a5e"; R.fogDens = 0.03; R.warm = true;
-    R.slots = [[1.4, 5.8], [2.4, 4.8], [-1.6, 5.4], [3.2, 2.2], [-3.4, 4.6], [0.2, 5.4]];
+    const COL = [["#c9785a", "#e7d9bd"], ["#7f9a86", "#e9dfc6"], ["#c79a4e", "#efe3c8"]]; for (let i = 0; i < 9; i++) { if (i === 7) continue; const x = -6.4 + (i % 5) * 3, z = i < 5 ? -0.2 : 3.2, c = R.r.pick(COL); if (i === 2 || i === 5 || R.r() < 0.3) floorBed(R, x, z, 0, c[0], c[1]); else { cloth(R, x, 0.004, z, 0.95, 1.95, 0.05, c[0], { mess: 0.008, edge: 0.05, quilt: 0.32 }); R.m("laminate", 0.8).box(x, 0.05, z - 0.78, 0.3, 0.11, 0.17, "#ffcf9e"); } }
+    R.bed(-0.4, 0.4, "매트에 눕기"); R.bed(-6.4, 3.6, "매트에 눕기"); R.tv(8.82, 1.35, 0.4, 1.7, -Math.PI / 2);
+    // 매점
+    cabinet(R, 6.6, 0, 5.3, 3.4, 1, 0.6, Math.PI, { n: 5, lay: "laminate", col: "#fff", rough: 0.8, handle: "", solid: true }); R.m("laminate", 0.5).box(6.6, 1, 5.3, 3.5, 0.04, 0.7, "#e8bb90"); R.fridge(6.6, 6.62, 3, Math.PI, ["sikhye", "sikhye", "tea", "banana", "sikhye"]); R.loot(5.6, 4.6, "매점 살펴보기", [5.3, 1.04, 5.15, 3]); R.loot(7.6, 4.6, "달걀 바구니 살펴보기", [7.4, 1.04, 5.0, 2.8]);
+    R.m("laminate", 0.9); R.cyl(6.4, 1.04, 5.2, 0.17, 0.23, 0.09, "#e2b27c", 28); for (let i = 0; i < 12; i++) { const a = i * 2.4, q = 0.05 * Math.sqrt(i); R.P.m(-1, 0.5); R.P.blob(6.4 + Math.cos(a) * q, 1.13 + (i < 5 ? 0.02 : 0), 5.2 + Math.sin(a) * q, 0.03, 0.026, 0.024, "#8a5733"); } R.row("sikhye", 7.0, 1.04, 5.3, 4, 2, 0.1, 0.1, Math.PI, 0.1); hang(R, 6.6, 2.35, 5.1, 2.6, 0.5, 0, poster("#f2e3bf", "#6b2a18", [["식혜 3,000   구운 달걀 2,000", 0.54, 0.07]]), 0.5); R.light(6.6, 2.1, 4.9, "#ffe8c8", 5, 6);
+    // 옷장
+    cabinet(R, -8.74, 0, 0.6, 5.6, 1.86, 0.5, Math.PI / 2, { n: 12, rows: 3, lay: "laminate", col: "#fff", rough: 0.7, handle: "", solid: true }); for (let i = 0; i < 12; i++) for (let j = 0; j < 3; j++) R.m(-1, 1.2).box(-8.48, 0.42 + j * 0.62, -1.97 + i * 0.467, 0.012, 0.05, 0.09, "#d9c48a"); R.loot(-7.9, 1.6, "옷장 열어 보기");
+    R.window("s", -7, 0.9, 2.6, 1.5, { n: 2, frame: "#7a5636" }); R.exit("s", -3.6, "wood"); R.m(-1, 0.9).box(-3.6, 0.004, 6.3, 1.7, 0.012, 0.9, "#6d5a44"); shoes(R, -4.1, 6.4, 3.1, "#33383b"); for (const [x, z] of [[-6, 1.5], [0, 1.5], [6, 1.5], [-3, 4.8], [2.4, 4.8]]) { R.m("laminate", 0.8).box(x, 2.8, z, 0.7, 0.2, 0.7, "#e2b084"); R.glow(x, 2.79, z, 0.6, 0.012, 0.6, "#ffe6c6", 3); R.light(x, 2.7, z, "#ffe0ba", 8.5, 8, false); }
+    R.put("potted_plant_01", 3.6, 0, 6.3, 0.4, 1.1, 0.5); clock(R, 0, 2.3, -3.1, "n", 0.2); R.slots = [[1.0, 6.0], [2.4, 6.0], [-1.6, 5.9], [3.4, 5.0], [-0.3, 6.1], [1.7, 5.2]]; R.amb = 0.12;
   },
   home(R, b) {
-    const floor = R.r.pick(["#b98d5c", "#a97f52", "#c6a273"]), wall = R.r.pick(["#ddd3bd", "#cfd3c4", "#d9cdb8", "#c8cdc4"]);
-    R.shell(8.4, 2.6, 7, floor, wall, "#e6e2d6");
-    for (let i = 0; i < 28; i++) R.F.box(-4.1 + i * 0.3, 0.002, 0, 0.012, 0.002, 7, "#8b673e");
-    R.window(-1.2, 0.35, -3.46, 3.8, 1.95);
-    R.box(-3.05, 0, -3.2, 0.5, 2.45, 0.12, "#b9a98a"); R.box(0.75, 0, -3.2, 0.5, 2.45, 0.12, "#b9a98a");
-    R.box(-0.7, 0, 0.2, 0.95, 0.42, 2.2, R.r.pick(["#7c8f86", "#a86a4d", "#5f7480"]), true); R.box(-0.32, 0.4, 0.2, 0.24, 0.42, 2.2, "#6e7f78");
-    R.box(-2.2, 0, 0.2, 0.7, 0.34, 1.1, "#7a5836", true); R.B.cyl(-2.2, 0.34, 0.4, 0.05, 0.045, 0.1, "#f3efe4", 0, 8);
-    TV(R, -3.95, 0.52, 0.2, Math.PI / 2); R.box(-3.92, 0, 0.2, 0.45, 0.5, 1.9, "#8a6a48", true);
-    R.box(3.1, 0, -2.4, 2, 0.4, 1.9, "#a9885c", true); R.box(3.1, 0.4, -2.4, 1.95, 0.2, 1.85, "#e9e3d5"); R.box(3.2, 0.6, -2.1, 1.7, 0.1, 1.3, R.r.pick(["#8fae9c", "#c98a6a", "#d6b769"])); R.box(3.1, 0.6, -3.1, 0.9, 0.14, 0.4, "#fbf8f0"); R.bed(1.8, -2.2, "침대에 눕기");
-    R.box(3.85, 0, 1.4, 0.65, 0.88, 2.6, "#cfc7b2", true); R.box(3.85, 0.88, 1.4, 0.68, 0.05, 2.62, "#8f8a7d"); R.box(3.85, 0.93, 0.9, 0.3, 0.26, 0.3, "#f2f0e8"); R.glow(3.69, 1.02, 0.9, 0.02, 0.05, 0.1, "#ff9a3c", 2.4);
-    R.box(3.85, 0, 3.1, 0.7, 1.8, 0.7, "#dfe3df", true); R.loot(3, 2.9, "냉장고 열어 보기"); R.loot(3, 1, "부엌 살펴보기");
-    R.box(-3.9, 0, 2.9, 0.5, 2, 1, "#8a6a48", true); R.loot(-3.2, 2.8, "수납장 열어 보기");
-    if (b?.apt || R.r() < 0.5) R.box(1.35, 0, -0.9, 0.1, 2.6, 1.2, wall, true);
-    R.exit(0.8, 3.42, 0); for (let i = 0; i < 3; i++) R.box(0.2 + i * 0.36, 0, 2.95, 0.1, 0.09, 0.26, R.r.pick(PACK));
-    R.B.cyl(-1.4, 2.42, 1.1, 0.3, 0.42, 0.18, "#f3ead6", 0, 12); R.glow(-1.4, 2.4, 1.1, 0.4, 0.03, 0.4, "#ffe0a8", 2); R.light(-1.4, 2.1, 1.1, "#ffd9a0", 6, 9); R.light(3, 2.1, 1.4, "#ffe3b8", 3, 6);
-    R.amb = 0.8; R.fog = "#a7977a";
-    R.slots = [[-2.8, 2.9], [-1.8, 2.9], [-3.6, -1.7], [-2.2, -2.5], [-0.6, 2.8], [1, -2.6]];
+    const wall = R.r.pick(["#d9d4c6", "#cfd3cb", "#dccfc0", "#d6d6d2"]), k = R.r.pick([["#6d7f73", "#e6e3da"], ["#9a6a4c", "#ddd8cb"], ["#54687a", "#e9e7e0"]]); R.shell(8.4, 2.5, 7, [R.r.pick(["#e6ecf4", "#c4c0bc", "#f0f2f4"]), "laminate", 0.62], [wall, -1, 0.92], ["#e6e4dc", -1, 0.95], "#d9d3c4"); R.sunSide = "n";
+    R.window("n", -1.2, 0.12, 3.6, 2.1, { n: 2, frame: "#e3e1da", curtain: R.r.pick(["#c9bfa8", "#a9b3a4", "#c7a58e"]) });
+    // 거실
+    R.m(-1, 0.98).box(-1.95, 0.003, 0.2, 2.6, 0.014, 2.3, k[0]); R.box(-1.95, 0.004, 0.2, 2.34, 0.0145, 2.04, "#d8cfbb"); sofa(R, -0.62, 0.2, -Math.PI / 2, k[0]); cushion(R, -0.62, 0.5, 0.8, -Math.PI / 2 - 0.25, "#d9b26a"); cushion(R, -0.72, 0.5, -0.42, -Math.PI / 2 + 0.2, "#e4dccb", 0.4);
+    R.m("laminate", 0.45).cyl(-2.15, 0.34, 0.2, 0.42, 0.42, 0.035, "#ffd0a4", 40); for (const [a, c] of [[0.25, 0.25], [-0.25, 0.25], [0.25, -0.25], [-0.25, -0.25]]) R.cyl(-2.15 + a, 0, 0.2 + c, 0.014, 0.022, 0.34, "#e8b88c", 10); R.solid(-2.15, 0.2, 0.8, 0.8); R.row("tea", -2.28, 0.375, 0.34, 1, 1, 0.1, 0.1, 0, 0); R.m(-1, 0.3).cyl(-2.02, 0.375, 0.08, 0.03, 0.038, 0.085, "#c9c3b4", 24);
+    cabinet(R, -3.92, 0, 0.2, 2.1, 0.44, 0.42, Math.PI / 2, { n: 3, lay: "laminate", col: "#fff", rough: 0.7, handle: "", solid: true }); R.tv(-4.0, 0.52, 0.2, 1.25, Math.PI / 2); R.row("globe", -3.86, 0.44, 1.05, 1, 1, 0.1, 0.1, 0, 0.6);
+    // 침대
+    bed(R, 3.0, -2.35, 0, { w: 1.35, l: 1.95, duvet: R.r.pick(["#7f93a0", "#8a9a80", "#a8705a"]), stripe: R.r() < 0.5 ? "#e4dcc6" : null }); R.bed(1.9, -2.1, "침대에 눕기"); cabinet(R, 1.95, 0, -3.2, 0.46, 0.46, 0.4, 0, { n: 1, rows: 2, lay: "laminate", col: "#fff", rough: 0.7 }); R.put("desk_lamp_arm_01", 1.95, 0.46, -3.2, 0.5, 0.6); R.light(2.05, 0.95, -2.95, "#ffe6c6", 2.2, 4);
+    if (b?.apt || R.r() < 0.5) { R.m(-1, 0.9).box(1.35, 0, -2.3, 0.1, 2.5, 2.4, wall, true); }
+    // 부엌
+    kitchen(R, 3.88, 1.1, 2.75, -Math.PI / 2, k[1]); fridgeHome(R, 3.8, 2.95, -Math.PI / 2); R.loot(2.9, 2.9, "냉장고 열어 보기"); R.loot(2.9, 0.8, "부엌 살펴보기", [3.72, 0.9, 1.05, -1.2]); table(R, 1.5, 1.2, 1.25, 0.72, Math.PI / 2); for (const [x, z, r] of [[0.95, 0.85, 1.52], [0.92, 1.55, 1.72], [2.12, 1.2, -1.45]]) chair(R, x, z, r, k[0]); R.row("banana", 1.6, 0.73, 1.45, 1, 1, 0.1, 0.1, 0.4, 0); R.m(-1, 0.3).cyl(1.42, 0.73, 0.95, 0.05, 0.1, 0.05, "#e9e4d8", 30); for (let i = 0; i < 4; i++) R.P.blob(1.42 + Math.cos(i * 1.9) * 0.04, 0.785, 0.95 + Math.sin(i * 1.9) * 0.04, 0.035, 0.034, 0.035, "#d9862c"); pendant(R, 1.5, 1.2, 1.72, k[0], 5, undefined, 0.15);
+    // 수납
+    bookshelf(R, -4.03, 2.55, Math.PI / 2, 1.5, 1.95, 5); R.loot(-3.3, 2.7, "책장 살펴보기"); R.put("potted_plant_01", -3.75, 0, -2.8, 0.7, 1, 0.5); R.card(4.17, 1.9, -1.2, 0.5, 0.7, "e", "pic", (g, w, h) => { g.fillStyle = "#e8e2d2"; g.fillRect(0, 0, w, h); const q = g.createLinearGradient(0, h * 0.1, 0, h * 0.8); q.addColorStop(0, "#3d5a73"); q.addColorStop(1, "#e2a878"); g.fillStyle = q; g.fillRect(w * 0.1, h * 0.08, w * 0.8, h * 0.76); g.fillStyle = "#22303a"; g.fillRect(w * 0.1, h * 0.7, w * 0.8, h * 0.14); g.fillStyle = "#ffdf9a"; g.fillRect(w * 0.56, h * 0.64, w * 0.03, h * 0.04); }); clock(R, -1.4, 2.05, 3.48, "s");
+    R.exit("s", 0.8, "steel"); R.m("granite", 0.7).box(0.8, 0.001, 3.0, 1.3, 0.006, 0.95, "#cfcac0"); shoes(R, 0.45, 3.1, 3.0, "#d8d4c8"); shoes(R, 0.72, 3.15, 3.3, "#33383b"); shoes(R, 1.2, 2.95, 2.7, "#8f3a34"); cabinet(R, 1.95, 0, 3.27, 0.9, 1.0, 0.36, Math.PI, { n: 2, col: "#e6e3da", handle: "", solid: true }); R.m(-1, 0.5).cyl(2.2, 1, 3.3, 0.06, 0.08, 0.2, "#7c8f86", 24);
+    R.m(-1, 0.4).cyl(-1.9, 2.42, 0.3, 0.3, 0.3, 0.07, "#dcd9cf", 36); R.glow(-1.9, 2.41, 0.3, 0.38, 0.012, 0.38, "#ffe3b0", 3); R.light(-1.9, 2.3, 0.3, "#ffe8cc", 8, 9, false); R.light(-1.9, 2.2, 0.3, "#ffe8cc", 1.2, 6);
+    R.slots = [[-3.86, -0.62, 0.44], [-2.15, 0.02, 0.375], [-2.7, 2.7], [-3.2, -2.5], [1.95, -3.2, 0.46], [-1.7, 2.9]]; R.amb = 0.1; R.exp = 1.12;
   },
   eat(R) {
-    R.shell(8.6, 2.8, 8, "#a88a64", "#d6c6a6", "#cfc0a0", 0.8);
-    for (const x of [-2.7, 0.2]) for (const z of [-1.4, 0.8, 2.7]) {
-      R.box(x, 0.72, z, 1.2, 0.05, 0.75, "#b98a52"); R.B.cyl(x, 0, z, 0.2, 0.06, 0.72, "#4b5552", 0, 8); R.solid(x, z, 1.2, 0.75);
-      for (const s of [-0.85, 0.85]) { R.B.cyl(x + s, 0, z, 0.17, 0.17, 0.44, R.r.pick(["#c8452c", "#3f7f68"]), 0, 10); }
-      if (R.r() < 0.6) { R.B.cyl(x + 0.2, 0.77, z, 0.09, 0.12, 0.07, "#f2ede0", 0, 10); R.B.cyl(x - 0.25, 0.77, z + 0.1, 0.035, 0.04, 0.12, "#c9d3cf", 0, 8); }
-      R.glow(x, 1.96, z, 0.3, 0.05, 0.3, "#ffd28a", 2.2); R.B.cyl(x, 1.98, z, 0.24, 0.05, 0.2, "#7c3a26", 0, 10); R.B.cyl(x, 2.18, z, 0.012, 0.012, 0.62, "#333", 0, 4);
+    R.shell(8.6, 2.7, 8, ["#d9d6d0", "floortile", 0.6], ["#eadfc8", -1, 0.9], ["#d9d0bc", -1, 0.95], "#4a3424"); R.m("laminate", 0.9); for (const [x, z, w, d] of [[-4.27, 0, 0.03, 8], [4.27, 0, 0.03, 8]]) R.box(x, 0, z, w, 1.05, d, "#e2b27c");
+    for (const x of [-2.6, 0.35]) for (const z of [-1.0, 1.0, 2.9]) {
+      if (x > 0 && z > 2) continue; R.m("laminate", 0.35).box(x, 0.7, z, 1.25, 0.04, 0.76, "#ffd2a0"); R.m(-1, 0.5).box(x, 0, z, 0.5, 0.03, 0.42, "#1f2122"); R.cyl(x, 0.03, z, 0.04, 0.04, 0.67, "#2a2d2e", 14); R.solid(x, z, 1.2, 0.72); for (const [a, c] of [[-0.82, 0], [0.82, 0]]) stool(R, x + a, z + c + R.r.range(-0.12, 0.12), R.r.pick(["#a8322a", "#a8322a", "#2f5f52"]));
+      R.m(-1, 1.25).cyl(x + 0.42, 0.74, z + 0.22, 0.035, 0.04, 0.1, "#c9cccb", 20); for (let i = 0; i < 3; i++) R.cyl(x + 0.32, 0.74, z + 0.22 - i * 0.085, 0.032, 0.037, 0.07, "#c3c6c5", 20); R.m("laminate", 0.7).box(x + 0.5, 0.74, z - 0.12, 0.1, 0.1, 0.22, "#d59f6e"); if (R.r() < 0.7) { R.m(-1, 0.25).cyl(x - 0.18, 0.74, z + 0.06, 0.06, 0.095, 0.065, "#e9e4d8", 28); R.m(-1, 0.5).cyl(x - 0.18, 0.79, z + 0.06, 0.083, 0.083, 0.004, "#a8482a", 28); R.m(-1, 1.3).box(x + 0.02, 0.742, z + 0.06, 0.012, 0.006, 0.21, "#c9cccb"); }
+      pendant(R, x, z, 1.74, "#6b2a1a", 5.5);
     }
-    R.box(0, 0, -2.7, 6.4, 1.05, 0.6, "#8a5a36", true); R.solid(-3.8, -2.7, 1.2, 0.6); R.box(0, 0, -3.8, 8, 0.9, 0.35, "#9aa39f"); R.B.cyl(1.2, 0.9, -3.75, 0.2, 0.2, 0.3, "#c9d3cf", 0, 12); R.glow(1.2, 0.88, -3.6, 0.3, 0.03, 0.04, "#6fc3ff", 2);
-    R.loot(0, -1.9, "주방 살펴보기"); R.loot(2, 2, "카운터 살펴보기"); R.box(3.5, 0, 2, 0.7, 1, 1.4, "#8a5a36", true); R.fridge(3.9, -0.4, 2, -Math.PI / 2); R.loot(3.1, -0.4, "음료 냉장고 열어 보기");
-    for (let i = 0; i < 5; i++) R.box(-4.24, 1.75, -1.6 + i * 0.8, 0.03, 0.5, 0.36, "#f4ead0"); 
-    R.box(-3.9, 0, 3.2, 0.6, 0.45, 1.3, "#7a5836", true); R.bed(-3.2, 3.2, "긴 의자에 눕기");
-    R.exit(2, 3.92, 0); R.window(-1.4, 0.8, 3.96, 3.4, 1.6, Math.PI);
-    R.light(-2.6, 1.9, 0.6, "#ffcf8c", 6, 8); R.light(0.6, 1.9, 0.6, "#ffcf8c", 6, 8); R.light(1.5, 2.3, -3, "#ffe7c4", 4, 6);
-    R.amb = 0.7; R.fog = "#8f6f4b"; R.slots = [[3.4, 3.4], [0.6, 3.6], [-1.2, 3.5], [-1.2, -1.9], [2.2, -0.9], [-4, 1.6]];
+    // 부엌
+    cabinet(R, 0.4, 0, -2.5, 6.6, 1.05, 0.5, 0, { n: 7, lay: "laminate", col: "#fff", rough: 0.8, handle: "", solid: true }); R.m("laminate", 0.4).box(0.4, 1.05, -2.5, 6.7, 0.045, 0.62, "#ffd2a0"); R.m(-1, 1.32).box(0, 0.0, -3.72, 7.6, 0.88, 0.5, "#a9adac"); R.m("tile", 0.5).box(0, 0.9, -3.98, 8.4, 1.1, 0.02, "#f4f1e6"); R.solid(0, -3.7, 8.6, 0.6); for (const x of [-2, -0.9, 0.2]) { R.m(-1, 1.25).cyl(x, 0.9, -3.68, 0.2, 0.21, 0.26, "#b9bdbc", 32); R.cyl(x, 1.16, -3.68, 0.215, 0.215, 0.012, "#cfd2d1", 32); R.m(-1, 0.6).cyl(x, 1.17, -3.68, 0.02, 0.024, 0.03, "#1c1c1c", 14); R.glow(x, 0.888, -3.68, 0.3, 0.01, 0.3, "#5f9cff", 2.4); R.light(x, 0.95, -3.4, "#7fb0ff", 0.6, 1.4); } R.m(-1, 1.3).box(-0.9, 1.95, -3.62, 3.4, 0.4, 0.7, "#b4b8b7"); R.light(0.4, 2.2, -3, "#fff0dc", 6, 6); R.row("tea", 2.2, 1.095, -2.45, 5, 1, 0.09, 0.09, 0, 0.1);
+    R.loot(0.4, -1.95, "주방 살펴보기", [0.2, 1.095, -2.35, 0.3]); cabinet(R, 3.6, 0, 2.2, 1.3, 1, 0.55, -Math.PI / 2, { n: 2, lay: "laminate", col: "#fff", rough: 0.8, handle: "", solid: true }); monitor(R, 3.62, 1, 2.3, -Math.PI / 2, null); R.loot(2.9, 2.2, "계산대 살펴보기", [3.45, 1, 1.75, -1.2]); R.fridge(3.92, -0.4, 2, -Math.PI / 2); R.loot(3.1, -0.4, "음료 냉장고 열어 보기");
+    [["김치찌개", "9,000"], ["된장찌개", "9,000"], ["제육볶음", "11,000"], ["공깃밥", "1,000"], ["계란말이", "12,000"]].forEach(([t, p], i) => R.card(-4.26, 1.95, -1.7 + i * 0.62, 0.42, 0.62, "w", `m${i}`, (g, w, h) => { g.fillStyle = "#f0e2c0"; g.fillRect(0, 0, w, h); g.fillStyle = "#3a2416"; g.font = `${w * 0.27}px ${FONT.black}`; [...t].forEach((c, j) => g.fillText(c, w / 2, h * (0.15 + j * 0.165))); g.fillStyle = "#b3261c"; g.font = `${w * 0.2}px ${FONT.do}`; g.fillText(p, w / 2, h * 0.88); }));
+    R.m("laminate", 0.7).box(-3.95, 0.36, 3.1, 0.55, 0.06, 1.7, "#f0c090"); R.box(-3.95, 0, 3.1, 0.5, 0.36, 1.6, "#a5724a", true); cloth(R, -3.95, 0.42, 3.1, 0.52, 1.66, 0.05, "#7c2f26", { mess: 0.004, edge: 0.05 }); R.bed(-3.3, 3.4, "긴 의자에 눕기"); clock(R, 4.26, 2.05, 0.9, "e"); R.put("plastic_crate_02", 4.0, 0, 3.6, 0.2); R.put("plastic_crate_02", 4.0, 0.25, 3.6, 0.1);
+    R.exit("s", 2.2, "glass"); R.window("s", -1.3, 0.7, 3.4, 1.75, { n: 3, frame: "#6d4a2e" }); R.panel(3.0, 2.4, 0.6, 0.6, "#fff0dc", 4); R.slots = [[1.0, 3.6], [0.3, 3.7], [3.6, 1.72, 1], [0.35, 2.9], [2.9, 0.9], [0.9, 2.7]]; R.amb = 0.1; R.exp = 1.3;
   },
   office(R) {
-    R.shell(14, 2.8, 11, "#7f8a86", "#d3d6cc", "#dfe1d8", 0.8);
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) R.glow(-5.2 + j * 3.5, 2.75, -3.6 + i * 3.6, 1.2, 0.04, 1.2, "#eefcf4", R.r() < 0.55 ? 0.14 : 1.9);
-    for (const z of [-3, 0, 3]) for (const x of [-4.6, -2.8, 0.6, 2.4]) {
-      R.box(x, 0.7, z, 1.6, 0.05, 0.8, "#c9b591"); R.solid(x, z, 1.6, 0.8); for (const s of [-0.75, 0.75]) R.box(x + s, 0, z, 0.05, 0.7, 0.7, "#8b9490"); R.box(x, 0.2, z - 0.42, 1.7, 1.05, 0.05, "#8fa39b");
-      R.box(x, 0.86, z - 0.15, 0.62, 0.38, 0.04, "#20262a"); R.box(x, 0.75, z - 0.15, 0.1, 0.12, 0.1, "#20262a"); if (R.r() < 0.4) R.glow(x, 0.89, z - 0.125, 0.56, 0.32, 0.01, R.r.pick(["#9fd8e2", "#cfe9d4"]), 1.2); R.box(x, 0.4, z + 0.72, 0.5, 0.08, 0.5, "#3b4442"); R.box(x, 0.48, z + 0.95, 0.48, 0.55, 0.06, "#3b4442"); R.B.cyl(x, 0, z + 0.72, 0.04, 0.04, 0.4, "#6b7370", 0, 6);
-      if (R.r() < 0.5) R.B.cyl(x + 0.5, 0.75, z + 0.1, 0.045, 0.045, 0.1, R.r.pick(PACK), 0, 8);
-    }
-    R.loot(-3.7, 1.2, "서랍 열어 보기"); R.loot(1.5, -1.8, "서랍 열어 보기"); R.loot(5.7, -3.8, "탕비실 살펴보기"); R.box(6.5, 0, -4, 0.8, 0.95, 2, "#c7a878", true); R.B.cyl(6.4, 0.95, -3.6, 0.13, 0.13, 0.4, "#dfe5e1", 0, 10); R.glow(6.26, 1.05, -3.6, 0.01, 0.05, 0.05, "#ff5a3c", 2.5);
-    R.box(6.2, 0, 1.4, 1, 0.42, 2.4, "#6f8078", true); R.box(6.6, 0.42, 1.4, 0.25, 0.45, 2.4, "#61726a"); R.bed(5.2, 1.4, "소파에 눕기");
-    R.window(-3.5, 0.7, -5.46, 6, 1.8); R.window(3.5, 0.7, -5.46, 6, 1.8); R.exit(5, 5.42, 0);
-    R.light(-3.5, 2.4, -0.4, "#eafff4", 7, 12); R.light(3.8, 2.4, 1.6, "#eafff4", 7, 11); R.amb = 0.65; R.fog = "#6d7f7a"; R.fogDens = 0.035;
-    R.slots = [[5.6, 3.6], [6.4, 3.2], [4.4, 3], [4.4, -0.4], [6.4, -0.6], [3.8, 4.8]];
+    R.shell(14, 2.7, 11, ["#8d9496", "concrete", 1.6], ["#d9dad5", -1, 0.85], ["#dcddd8", -1, 0.95], "#3c4142"); const dead = Array.from({ length: 12 }, () => R.r() < 0.5); for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) R.panel(-5.2 + j * 3.5, -3.6 + i * 3.6, 1.2, 0.6, "#f0f8ff", 8, !dead[i * 4 + j] || (i === 1 && j === 1));
+    let k = 0; for (const z of [-3, 0, 3]) for (const x of [-4.7, -2.7, 0.7, 2.7]) { k++; R.put("metal_office_desk", x, 0, z, 0, 0.92, 0.85); R.m(-1, 0.95).box(x, 0.3, z - 0.47, 1.86, 0.92, 0.035, "#5f7379"); const on = k === 2 ? screen.bye : k === 7 ? screen.sheet : k === 9 ? screen.sheet : null; monitor(R, x - 0.15, 0.73, z - 0.18, 0.04, on); officeChair(R, x - 0.1 + R.r.range(-0.2, 0.2), z + 0.82, Math.PI + R.r.range(-0.7, 0.7)); if (R.r() < 0.6) R.row("coffee", x + 0.52, 0.73, z + 0.1, 1, 1, 0.1, 0.1, R.r() * 6, 0); if (R.r() < 0.4) R.put("potted_plant_04", x + 0.72, 0.73, z - 0.25, R.r() * 6, 0.8); for (let i = 0, n = R.r.int(2, 9); i < n; i++) R.m(-1, 0.9).box(x + 0.62, 0.73 + i * 0.011, z + 0.28, 0.21, 0.01, 0.297, "#e9e7df", false, R.r.range(-0.08, 0.08)); }
+    R.loot(-3.7, 1.3, "서랍 열어 보기"); R.loot(1.7, -1.8, "서랍 열어 보기", [2.35, 0.73, -2.75, 0.3]); kitchen(R, 6.68, -3.6, 2.2, -Math.PI / 2, "#e4e4df"); R.loot(5.7, -3.6, "탕비실 살펴보기", [6.5, 0.9, -3.5, -1.3]); R.put("sofa_02", 6.45, 0, 1.4, -Math.PI / 2, 1.1, 0.95); R.bed(5.4, 1.4, "소파에 눕기"); R.put("potted_plant_01", 6.4, 0, 3.0, 0.4, 1.1, 0.5); R.put("potted_plant_01", -6.5, 0, -5, 2, 1.1, 0.5); for (let i = 0; i < 4; i++) cabinet(R, -6.75, 0, -2 + i * 1.0, 0.98, 1.3, 0.44, Math.PI / 2, { n: 1, rows: 4, col: "#a9afae", rough: 0.4, solid: true }); R.put("cardboard_box_01", -6.72, 1.3, -1.8, 1.4); R.put("cardboard_box_01", -6.72, 1.3, 0.1, 1.6);
+    clock(R, -2, 2.2, 5.48, "s"); R.card(-5, 1.6, 5.48, 2.2, 1.2, "s", "wb", (g, w, h) => { g.fillStyle = "#f3f5f4"; g.fillRect(0, 0, w, h); g.strokeStyle = "#a6abab"; g.lineWidth = w * 0.012; g.strokeRect(0, 0, w, h); g.fillStyle = "#1f4f8a"; g.font = `${h * 0.1}px ${FONT.pen}`; g.textAlign = "left"; ["내일 할 일", "1. 내일이 오는지 확인", "2. 회의실 불 끄기", "3. 다들 어디 갔는지"].forEach((t, i) => { g.fillStyle = i ? "#2a2d2e" : "#b3261c"; g.fillText(t, w * 0.07, h * (0.18 + i * 0.2)); }); });
+    for (const x of [-3.6, 3.4]) R.window("n", x, 0.8, 5.6, 1.7, { n: 4, frame: "#c9ccc9", blind: x < 0 ? 0.55 : 0.18 }); R.sunSide = "n"; R.exp = 1.35; R.exit("s", 5, "glass"); R.slots = [[4.6, 3.5], [5.4, 3.7], [5.2, 2.7], [-6.72, 1.0, 1.3], [6.2, -0.4], [4.4, 2.6]]; R.amb = 0.1;
   },
   school(R) {
-    R.shell(10, 3.1, 9, "#a9804f", "#d8d5bf", "#e4e2d4");
-    for (let i = 0; i < 33; i++) R.F.box(-4.9 + i * 0.3, 0.002, 0, 0.014, 0.002, 9, "#7f5d36");
-    R.box(0, 0.9, -4.42, 5.6, 1.35, 0.06, "#2f5a49"); R.box(0, 0.84, -4.38, 5.8, 0.06, 0.12, "#a9804f"); for (let i = 0; i < 5; i++) R.box(-1.8 + i * 0.36, 1.55 + (i % 2) * 0.1, -4.385, 0.24, 0.025, 0.01, "#e6ebe2"); 
-    R.box(0, 0, -3.2, 1.1, 1, 0.6, "#94693a", true);
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const x = -3 + i * 1.9, z = -1.5 + j * 1.35; R.box(x, 0.68, z, 0.68, 0.04, 0.48, "#cfa76b"); for (const [a, b] of [[-0.3, -0.2], [0.3, -0.2], [-0.3, 0.2], [0.3, 0.2]]) R.box(x + a, 0, z + b, 0.03, 0.68, 0.03, "#7f8b86"); R.box(x, 0.4, z + 0.5, 0.4, 0.04, 0.36, "#cfa76b"); R.box(x, 0.44, z + 0.68, 0.4, 0.4, 0.03, "#cfa76b"); R.solid(x, z + 0.2, 0.7, 0.9); }
-    for (const z of [-2.4, 0.2, 2.8]) R.window(4.96, 0.95, z, 2.2, 1.6, -Math.PI / 2);
-    R.box(-4.7, 0, 2, 0.5, 1.2, 3.4, "#b98a52", true); R.loot(-4, 2, "사물함 열어 보기"); R.loot(0, -2.5, "교탁 살펴보기"); R.loot(2.8, 3.6, "책상 서랍 살펴보기"); R.B.cyl(-4.6, 1.2, 1, 0.12, 0.16, 0.2, "#8d5a3c", 0, 8); R.B.blob(-4.6, 1.6, 1, 0.26, 0.3, 0.26, "#55704b");
-    R.bed(1.6, 4, "책상에 엎드리기"); R.exit(-3, 4.42, 0); R.B.cyl(0, 2.62, -4.4, 0.0, 0.0, 0.01, "#fff", 0, 3);
-    R.light(3.4, 2, 0, "#ffd9a4", 12, 11); R.light(-2, 2.6, 0, "#f6ecd0", 5, 9); R.amb = 0.9; R.fog = "#b59a6c";
-    R.slots = [[-4.4, -2.6], [-3.6, -3.4], [3.8, -3.4], [0.2, 4], [3.9, 4], [-4.3, -1.4]];
+    R.shell(10, 3.1, 9, ["#dfe6ee", "laminate", 0.7], ["#dcd8c4", -1, 0.85], ["#e2dfd2", -1, 0.95], "#7d5a38"); R.sunSide = "e"; R.sunAmt = 1.15; R.m(-1, 0.6); for (const [x, z, w, d] of [[-4.985, 0, 0.02, 9], [4.985, 0, 0.02, 9]]) R.box(x, 0, z, w, 0.95, d, "#6f8f7c");
+    // 칠판
+    R.m("laminate", 0.7).box(0, 0.86, -4.46, 5.7, 1.4, 0.05, "#ffcf9e"); R.card(0, 1.56, -4.43, 5.56, 1.26, 0, "bb", (g, w, h) => { g.fillStyle = "#23493b"; g.fillRect(0, 0, w, h); for (let i = 0; i < 60; i++) { g.strokeStyle = `rgba(220,232,222,${0.02 + (i % 5) * 0.008})`; g.lineWidth = 14 + (i % 7) * 6; g.beginPath(); const y = ((i * 53) % 100) / 100; g.moveTo(((i * 37) % 100) * 0.01 * w, y * h); g.quadraticCurveTo(((i * 37 + 20) % 100) * 0.01 * w, (y + 0.1) * h, ((i * 61) % 100) * 0.01 * w, (y - 0.08) * h); g.stroke(); } g.fillStyle = "#eef2e6"; g.font = `${h * 0.17}px ${FONT.pen}`; g.textAlign = "left"; g.fillText("오늘의 할 일", w * 0.05, h * 0.2); g.font = `${h * 0.12}px ${FONT.pen}`; ["1교시  하늘 보기", "2교시  기다리기", "3교시  없음"].forEach((t, i) => g.fillText(t, w * 0.07, h * (0.42 + i * 0.18))); g.textAlign = "right"; g.fillText("떠든 사람  없음", w * 0.95, h * 0.2); g.fillText("결석  31명", w * 0.95, h * 0.38); }); R.m(-1, 1.2).box(0, 0.86, -4.4, 5.6, 0.02, 0.1, "#b9bcba"); for (let i = 0; i < 6; i++) R.m(-1, 0.9).box(-2 + i * 0.17, 0.88, -4.39, 0.07, 0.012, 0.012, R.r.pick(["#f4f2ea", "#e8c25a", "#d88a8a"]));
+    R.m("laminate", 0.7).box(0, 0, -3.95, 7, 0.14, 1.0, "#ffcf9e"); cabinet(R, 1.9, 0.14, -3.6, 0.8, 1.0, 0.5, Math.PI, { n: 1, lay: "laminate", col: "#ffcf9e", handle: "", solid: true }); R.loot(1.9, -2.9, "교탁 살펴보기", [1.9, 1.14, -3.55, 0.2]);
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const x = -3.1 + i * 1.8, z = -1.4 + j * 1.35, t = i === 2 && j === 2; R.put("SchoolDesk_01", x + R.r.range(-0.04, 0.04), 0, z, R.r.range(-0.05, 0.05), 0.92); if (!t) R.put("SchoolChair_01", x + R.r.range(-0.08, 0.08), 0, z + 0.52, Math.PI + R.r.range(-0.16, 0.16), 0.9); R.solid(x, z + 0.15, 0.66, 0.85); if (R.r() < 0.35) R.m(-1, 0.8).box(x + 0.1, 0.81, z, 0.19, 0.02, 0.26, R.r.pick(["#c8452c", "#3f6f9a", "#d9b13a", "#4d7a5a"]), false, R.r.range(-0.4, 0.4)); }
+    for (const z of [-2.7, 0.2, 3.1]) R.window("e", z, 0.95, 2.4, 1.75, { n: 2, frame: "#cfd2cc", curtain: z === 0.2 ? null : "#d8cfae" });
+    cabinet(R, -4.72, 0, 1.9, 4.2, 1.2, 0.46, Math.PI / 2, { n: 8, rows: 3, lay: "laminate", col: "#fff", rough: 0.7, handle: "knob", solid: true }); R.loot(-4, 2, "사물함 열어 보기", [-4.7, 1.2, 1.4, 1.4]); R.loot(2.9, 3.7, "책상 서랍 살펴보기"); R.put("potted_plant_04", -4.7, 1.2, 0.2, 0.4, 1.2); R.put("potted_plant_02", -4.68, 1.2, 3.4, 1.2, 0.6); clock(R, 0, 2.72, -4.46, "n", 0.18); R.card(-3.7, 1.7, -4.46, 1.1, 1.2, 0, "n1", poster("#e9e2c8", "#2f5a49", [["급훈", 0.2, 0.16], ["밤에는 자자", 0.52, 0.17, "#2a2622", FONT.pen]])); R.m("laminate", 0.7).box(-4.985, 1.3, 1.9, 0.03, 1.3, 3.3, "#e8c79c"); R.card(-4.96, 1.95, 1.9, 3.2, 1.2, "w", "n2", crayonBoard(rng("crayon"), FONT.pen), 0, 0, 1920);
+    R.bed(1.6, 4.1, "책상에 엎드리기"); R.exit("s", -3, "wood"); for (const z of [-2, 1.6]) for (const x of [-2.4, 2.4]) R.tube(x, z, 1.2, 0, "#fff6e6", R.r() < 0.35 ? 9 : 0, 3.1); R.light(-1.4, 2.6, 0.4, "#fff2e0", 7, 9, false); R.slots = [[-4.7, 2.5, 1.2], [-4.7, 0.8, 1.2], [3.9, -3.2], [0.2, 4.1], [4.2, 4.1], [3.2, -2.6]]; R.amb = 0.12; R.exp = 1.05;
   },
   subway(R) {
-    R.shell(12, 3.6, 46, "#b7bab1", "#c9cfc6", "#a9afa8", 1.2);
-    for (let i = 0; i < 9; i++) R.glow(-1.6, 3.5, -20 + i * 5, 0.22, 0.05, 3, "#effff8", i % 4 === 2 ? 0.2 : 2.2);
-    for (let i = 0; i < 5; i++) { const z = -18 + i * 9; R.box(-1.5, 0, z, 0.8, 3.6, 0.8, "#dfe3da", true); R.box(-1.5, 1.4, z, 0.84, 0.5, 0.84, "#2f7d6b"); }
-    R.box(-3.2, 0, 4, 0.6, 0.42, 3, "#8a6a48", true); R.bed(-3.8, 4, "벤치에 눕기");
-    for (let i = 0; i < 15; i++) { const z = -21 + i * 3; R.box(2.6, 0, z, 0.16, 2.5, 0.22, "#8b9794"); R.B.box(2.6, 0, z + 1.5, 0.05, 1, 2.6, "#a9bab5"); }
-    R.box(2.6, 2.5, 0, 0.3, 0.55, 46, "#4d6a63"); R.solid(4.4, 0, 3.4, 46); R.box(4.5, 0.001, 0, 3, 0.002, 46, "#15191a");
-    R.box(-5.6, 0, -6, 0.75, 1.9, 1.05, "#2d6fa8", true); R.glow(-5.2, 0.85, -6, 0.03, 0.9, 0.8, "#e6f6ef", 1.6); R.loot(-4.8, -6, "자판기 눌러 보기"); R.loot(-3.8, 6.4, "벤치 밑 살펴보기");
-    const train = new THREE.Group(), T = new Builder(), TG = new Builder();
-    for (let c = 0; c < 2; c++) { const z = (c - 0.5) * 20; T.box(0, 0.1, z, 2.6, 0.9, 19.4, "#c9d2cd"); T.box(0, 2, z, 2.6, 0.9, 19.4, "#c9d2cd"); T.box(0, 0.75, z, 2.64, 0.12, 19.4, "#2f7d6b"); TG.box(0, 0.98, z, 2.5, 1.04, 19.2, rgb("#ffeccb").map(v => v * 1.25)); for (let i = 0; i < 9; i++) T.box(0, 0.98, z - 9.6 + i * 2.4, 2.62, 1.04, i % 2 ? 0.9 : 0.4, "#c9d2cd"); }
-    train.add(new THREE.Mesh(T.geometry(), litMat), new THREE.Mesh(TG.geometry(), glowBasic)); train.position.set(4.4, 0, 90); R.group.add(train);
-    R.train = { at: 0, here: false, act: { kind: "train", x: 2.6, z: 0, r: 0, label: "열차 타기" } }; R.act.push(R.train.act);
-    R.anim.push((t, dt) => { const q = (R.train.at += dt) % 46; const z = q < 7 ? 90 * Math.pow(1 - q / 7, 2.2) : q < 30 ? 0 : -110 * Math.pow((q - 30) / 16, 2); train.position.z = z; R.train.here = q >= 7 && q < 30; R.train.act.r = R.train.here ? 24 : 0; });
-    R.exit(-3.4, 22.92, 0, "계단으로 나가기");
-    for (const z of [-15, -4, 7, 17]) R.light(-1.6, 3, z, "#eafff4", 12, 15); R.amb = 0.7; R.fog = "#5d706b"; R.fogDens = 0.04;
-    R.slots = [[-5.2, 2], [-5.2, 4], [-5.2, 6], [-3.4, 8], [-5.2, 8], [-5.2, 0]];
+    R.shell(12, 3.4, 46, ["#c2c3bb", "granite", 1.5], ["#e9ebe4", "tile", 0.8], ["#9fa3a0", -1, 0.8], "#3b4142"); R.F = new Builder(); R.F.m(-1, 0.2); R.F.quad([-6, 0, 23], [2.7, 0, 23], [2.7, 0, -23], [-6, 0, -23], [0, 1, 0], rgb("#a9aaa3")); const st = (R.nm || "새벽").replace(/역$/, "").replace(/\s.*/, "") || "새벽";
+    for (let i = 0; i < 9; i++) for (const x of [-4.2, 1]) { const off = (i * 2 + (x > 0 ? 1 : 0)) % 7 === 3; R.tube(x, -20 + i * 5, 2.6, Math.PI / 2, "#f1faff", off ? 0 : 9.5); }
+    for (let i = 0; i < 6; i++) { const z = -20 + i * 8; R.m("tile", 0.5).box(-1.6, 0, z, 0.85, 3.4, 0.85, "#f4f3ea", true); R.m(-1, 0.4).box(-1.6, 1.55, z, 0.875, 0.34, 0.875, "#2b8a4b"); for (const [s, dx, dz] of [[0, 0, 0.441], [Math.PI, 0, -0.441], [Math.PI / 2, 0.441, 0], [-Math.PI / 2, -0.441, 0]]) R.card(-1.6 + dx, 1.72, z + dz, 0.8, 0.3, s, `=st`, poster("#2b8a4b", "#fff", [[st, 0.56, 0.2]]), 0.12); }
+    for (const z of [-14, 2, 16]) hang(R, -1.6, 2.72, z + 2, 3, 0.42, 0, (g, w, h) => { g.fillStyle = "#17191b"; g.fillRect(0, 0, w, h); g.fillStyle = "#2b8a4b"; g.beginPath(); g.arc(h * 0.7, h / 2, h * 0.32, 0, 7); g.fill(); g.fillStyle = "#fff"; g.font = `${h * 0.42}px ${FONT.do}`; g.fillText("2", h * 0.7, h * 0.54); g.textAlign = "left"; g.font = `${h * 0.42}px ${FONT.do}`; g.fillText("아침 방면", h * 1.3, h * 0.54); g.textAlign = "right"; g.fillStyle = "#f2c84b"; g.fillText("타는 곳", w - h * 0.4, h * 0.54); }, 1.1);
+    // 승강장 문
+    R.Gl = new Builder(); for (let i = 0; i < 23; i++) { const z = -22 + i * 2; R.m(-1, 1.35).box(2.62, 0, z, 0.12, 2.3, 0.12, "#8f9696"); R.m(-1, 0.4).box(2.62, 0, z + 1, 0.07, 0.25, 1.88, "#4d5557"); if (i < 22) { R.Gl.box(2.62, 0.25, z + 1, 0.014, 2.05, 1.88, "#cfe0dc"); if (i % 4 === 1) { R.m(-1, 0.4); R.card(2.55, 1.35, z + 1, 0.62, 0.3, -Math.PI / 2, "=d", poster("#f2c84b", "#231c08", [["기대지 마세요", 0.55, 0.13]]), 0.1); } } } R.m(-1, 0.45).box(2.62, 2.3, 0, 0.32, 0.5, 46, "#d5d8d5"); for (let i = 0; i < 6; i++) R.card(2.45, 2.55, -20 + i * 8, 2.6, 0.34, -Math.PI / 2, "=ds", (g, w, h) => { g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.fillStyle = "#2b8a4b"; g.fillRect(0, h * 0.72, w, h * 0.12); g.beginPath(); g.arc(w / 2, h * 0.78, h * 0.14, 0, 7); g.fill(); g.fillStyle = "#1d2021"; g.font = `${h * 0.42}px ${FONT.do}`; g.fillText(st, w / 2, h * 0.36); g.font = `${h * 0.24}px ${FONT.do}`; g.fillStyle = "#6a7070"; g.fillText("어제", w * 0.12, h * 0.36); g.fillText("아침", w * 0.88, h * 0.36); }, 0.8);
+    R.solid(4.4, 0, 3.6, 46); R.P.m(L.dirt, 1.2); R.P.box(4.4, -1.1, 0, 3.4, 0.02, 46, "#4a4a48"); R.m(-1, 1.3); for (const x of [3.7, 5.1]) R.box(x, -1.08, 0, 0.07, 0.14, 46, "#6f6a62"); R.m("concrete", 1).box(2.72, -1.1, 0, 0.06, 1.1, 46, "#8f908b");
+    for (const z of [-8, 4, 12]) { for (let i = 0; i < 4; i++) { cloth(R, -5.3, 0.42, z - 0.9 + i * 0.6, 0.46, 0.46, 0.03, "#8a5a34", { mess: 0, edge: 0.06, rough: 0.5 }); } R.m(-1, 1.3).box(-5.3, 0.38, z, 0.1, 0.04, 2.5, "#8f9696"); for (const s of [-1, 1]) R.box(-5.3, 0, z + s * 1.0, 0.36, 0.38, 0.05, "#8f9696"); R.solid(-5.3, z, 0.5, 2.5); } R.bed(-4.6, 4, "의자에 눕기"); R.loot(-4.6, 12, "의자 밑 살펴보기", [-5.1, 0.45, 12.3, 1.2]);
+    // 자판기
+    R.m(-1, 0.4).box(-5.55, 0, -4, 0.78, 1.9, 1.05, "#1f5f9a", true); R.glow(-5.158, 0.92, -4, 0.004, 0.8, 0.86, "#eef6f4", 0.9); R.light(-4.6, 1.3, -4, "#e4f3ff", 3, 4); [["coffee", 0.95], ["weather", 1.21], ["sikhye", 1.47]].forEach(([k, y]) => { R.m(-1, 0.35).box(-5.14, y - 0.012, -4, 0.12, 0.01, 0.86, "#c9cdcc"); R.row(k, -5.1, y, -4, 9, 1, 0.092, 0.1, Math.PI / 2, 0); }); R.m(-1, 0.3).box(-5.15, 0.3, -4, 0.02, 0.16, 0.6, "#0f1112"); R.card(-5.145, 1.78, -4, 0.98, 0.16, Math.PI / 2, "v", poster("#1f5f9a", "#fff", [["시원한 음료 · 따뜻한 음료", 0.55, 0.07]]), 1.2); R.m(-1, 0.3); for (const q of [-1, 1]) R.box(-5.1, 0.9, -4 + q * 0.46, 0.13, 0.84, 0.05, "#16406b"); for (const y of [0.88, 1.7]) R.box(-5.1, y, -4, 0.13, 0.04, 0.96, "#16406b"); R.Gl.box(-5.04, 0.92, -4, 0.006, 0.8, 0.88, "#cfe0dc"); R.loot(-4.6, -4, "자판기 눌러 보기");
+    // 열차
+    const train = new THREE.Group(), T = new Builder(), S = "#c4c8c7"; for (let c = 0; c < 2; c++) { const z0 = (c - 0.5) * 21; T.m(-1, 1.32); T.box(0, -0.75, z0, 2.7, 1.55, 20.6, S); T.box(0, 1.95, z0, 2.7, 0.75, 20.6, S); T.m(-1, 0.3); T.box(0, 0.72, z0, 2.72, 0.12, 20.6, "#2b8a4b"); T.m(-1, 0.6); T.box(1.2, 0.8, z0, 0.1, 1.15, 20.4, "#d8d3c4", 0.35); T.box(0, 2.66, z0, 2.5, 0.03, 20, "#fff3d8", 2.2); T.box(1.0, 0.85, z0, 0.4, 0.42, 18, "#2f6f63", 0.3); for (let i = 0; i < 5; i++) { const z = z0 - 8 + i * 4; T.m(-1, 1.3); for (const s of [-1, 1]) T.box(-1.34, 0.8, z + s * 0.72, 0.05, 1.2, 0.1, S); T.box(-1.345, 0.0, z, 0.02, 1.95, 1.3, "#aeb3b2"); T.box(-1.34, 0.8, z + 1.95, 0.05, 1.2, 0.5, S); T.box(-1.355, 0.95, z, 0.012, 0.8, 1.0, "#fff0d0", 1.1); T.box(-1.33, 0.86, z + 1.2, 0.02, 1.05, 0.9, "#fff0d0", 0.9); T.box(-1.33, 0.86, z - 1.15, 0.02, 1.05, 0.7, "#fff0d0", 0.9); } }
+    const tm = new THREE.Mesh(T.geometry(), solidMat); tm.receiveShadow = true; train.add(tm); train.position.set(4.35, 0, 90); R.group.add(train); R.train = { at: 0, here: false, act: { kind: "train", x: 2.6, z: 0, r: 0, label: "열차 타기" } }; R.act.push(R.train.act); const TL = []; for (const z of [-15, -5, 5, 15]) { const l = [3.4, 1.5, z, 0, 0, 0, 6, 2]; R.lamps.push(l); TL.push(l); }
+    R.anim.push((t, dt) => { const q = (R.train.at += dt) % 46, z = q < 7 ? 90 * Math.pow(1 - q / 7, 2.2) : q < 30 ? 0 : -110 * Math.pow((q - 30) / 16, 2); if (train.position.z !== z) R.dirty = true; train.position.z = z; const k = Math.max(0, 1 - Math.max(0, Math.abs(z) - 4) / 26); for (const l of TL) { l[3] = 5 * k; l[4] = 4.3 * k; l[5] = 3.2 * k; } R.train.here = q >= 7 && q < 30; R.train.act.r = R.train.here ? 24 : 0; });
+    R.exit("s", -3.4, "wood", "계단으로 나가기"); R.put("trashbag", -5.4, 0, -10.6, 1); R.put("korean_fire_extinguisher_01", -5.6, 0, 7.4, 1.4); R.slots = [[-5.2, 0.4], [-5.3, 3.4, 0.45], [-5.2, 6.4], [-4, 8.2], [-5.2, 9.2], [-5.3, 11.4, 0.45]]; R.amb = 0.1; R.haze = ["#59605f", 0.007]; R.exp = 1.4;
   },
   pool(R) {
-    R.shell(34, 5.4, 34, "#cfe3da", "#dcebe2", "#d3e2d8", 1);
-    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (i || j) { const x = i * 6.4, z = j * 6.4 - 0.1; if (j === 2 && i === 0) continue; R.box(x, 0, z, 1.3, 5.4, 1.3, "#e6f1ea", true); }
-    for (const [x, z, w, d] of [[0, -16.9, 10, 0.1], [-16.9, 0, 0.1, 10], [16.9, 0, 0.1, 10]]) R.glow(x, 1.2, z, w, 2.8, d, "#c9f0dc", 0.8);
-    for (let i = 0; i < 6; i++) { const z = -8 + i * 0.4; R.box(9.6, 0, z, 3, 0.35 + i * 0.35, 0.4, "#f0f6f1", i === 0); }
-    const w = new THREE.Mesh(new THREE.PlaneGeometry(33.8, 33.8), poolWater); w.rotation.x = -Math.PI / 2; w.position.y = 0.34; R.group.add(w);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.15, 10, 22), new THREE.MeshStandardMaterial({ color: "#e0573f", roughness: 0.35 })); ring.rotation.x = Math.PI / 2; R.group.add(ring); R.anim.push(t => { ring.position.set(-3 + Math.sin(t * 0.11) * 2, 0.42 + Math.sin(t * 0.8) * 0.02, -3 + Math.cos(t * 0.09) * 2); ring.rotation.z = t * 0.05; });
-    R.exit(0, 16.9, 0, "문을 열고 돌아가기"); R.loot(9.6, -5, "계단 아래 살펴보기"); R.loot(-13, -13, "물속에 반짝이는 것 줍기");
-    for (const [x, z] of [[0, -12], [-12, 3], [12, 3], [0, 9]]) R.light(x, 3.4, z, "#e6fff2", 13, 24); R.amb = 0.8; R.fog = "#8fbdb0"; R.fogDens = 0.026; R.wet = true;
-    R.slots = [];
+    R.shell(34, 5.4, 34, ["#e8efe8", "tile", 0.6], ["#eef3ee", "tile", 0.7], ["#dfe6e0", "tile", 1], null); R.wet = true; R.caus = 1;
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (i || j) { const x = i * 6.4, z = j * 6.4 - 0.1; if (j === 2 && i === 0) continue; R.m("tile", 0.6); if ((i + j) % 2) R.box(x, 0, z, 1.3, 5.4, 1.3, "#f0f4ef", true); else { R.cyl(x, 0, z, 0.78, 0.78, 5.4, "#f0f4ef", 40); R.solid(x, z, 1.5, 1.5); } }
+    for (const [s, u, w, h] of [["n", 0, 9, 3], ["w", -3, 6, 3.4], ["e", 4, 8, 3]]) R.window(s, u, 1.1, w, h, { n: 0, frame: "#e6ece6", glass: false, sill: false }); R.glow(0, 0.9, -17.7, 11, 3.6, 0.1, "#fff6e6", 1.7); R.glow(-17.7, 0.9, -3, 0.1, 4, 8, "#fff6e6", 1.7); R.glow(17.7, 0.9, 4, 0.1, 3.6, 10, "#fff6e6", 1.7);
+    for (let i = 0; i < 8; i++) R.m("tile", 0.6).box(9.6, 0, -8.6 + i * 0.42, 3.6, 0.35 + i * 0.3, 0.43, "#f4f7f3", i === 0); R.solid(9.6, -7.1, 3.6, 3.4); R.box(9.6, 0, -13, 3.6, 2.45, 8.4, "#f0f4ef", true); R.m("tile", 0.6); for (const x of [-12, -9.6]) R.box(x, 0, 10, 0.4, 2.6, 5, "#f0f4ef", true); R.box(-10.8, 2.2, 10, 2.8, 0.4, 5, "#f0f4ef");
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(33.9, 33.9).rotateX(-Math.PI / 2), waterMat); w.position.y = 0.36; w.layers.set(1); w.renderOrder = 2; w.receiveShadow = true; R.group.add(w); R.water = w;
+    const ring = new THREE.Group(), rg = new THREE.TorusGeometry(0.44, 0.15, 20, 56), M = c => kitMaterial({}, { body: `float a=atan(vW.z-(modelC.z),vW.x-(modelC.x));diffuseColor.rgb=${c};sR=.28;`, vHead: "varying vec3 modelC;", vBody: "modelC=(modelMatrix*vec4(0.,0.,0.,1.)).xyz;", fHead: "varying vec3 modelC;" }), rm = new THREE.Mesh(rg, M("mix(vec3(.72,.07,.04),vec3(.86,.84,.78),step(0.,sin(a*4.+uTime*.05)))")); rm.rotation.x = Math.PI / 2; rm.castShadow = true; ring.add(rm); R.own.push(rm.material); R.group.add(ring); R.anim.push(t => { ring.position.set(-3 + Math.sin(t * 0.11) * 2, 0.4 + Math.sin(t * 0.8) * 0.015, -3 + Math.cos(t * 0.09) * 2); ring.rotation.set(Math.sin(t * 0.7) * 0.03, t * 0.05, Math.cos(t * 0.6) * 0.03); });
+    R.exit("s", 0, "wood", "문을 열고 돌아가기"); R.loot(7.4, -5, "계단 아래 살펴보기", [7.3, 0.34, -5.3, 0.3]); R.loot(-13, -13, "물속에 반짝이는 것 줍기", [-13.2, 0.02, -13.4, 0.3]); for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if ((i + j) % 2 === 0) { R.glow(i * 6.4 + 3.2, 5.36, j * 6.4 + 3.1, 1.6, 0.03, 1.6, "#f2fff8", 2.6); R.light(i * 6.4 + 3.2, 5.1, j * 6.4 + 3.1, "#e6fff4", 20, 12, false); }
+    R.sunSide = "e"; R.slots = []; R.amb = 0.14; R.haze = ["#a9c9bf", 0.007]; R.exp = 1.25;
   },
 };
 
 export function makeInterior(type, seed, b, name) {
-  const R = new Room(seed);
-  (MAKE[type] || MAKE.home)(R, b);
+  const R = new Room(seed); R.nm = name;
+  (b?.hanok ? (type === "eat" ? teahouse : ondol) : MAKE[type] || MAKE.home)(R, b);
   return R.finish(MAKE[type] ? type : "home", name);
 }
 
+/** 바닥에 바로 두면 어색한 작은 물건은 상자 위에 올린다. */
+const SMALL = { globe: 1, radio: 1, plant: 1, lamp: 1 };
+const LIGHTS = { lamp: ["#ffc27a", 5, 6, 0.42], stove: ["#ff7a34", 4.5, 5, 0.35], radio: ["#ffb45e", 0.5, 1.6, 0.3], globe: ["#cfeaf4", 0.4, 1.4, 0.1] };
+const crate = () => { const g = new THREE.Group(), p = model("plastic_crate_02"); for (const { g: geo, m } of p?.parts || []) { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = true; o.userData.shared = true; o.scale.y = -1; o.position.y = p.size.y; g.add(o); } g.userData.h = p?.size.y || 0; return g; };
+/** 바닥에 편 담요 */
+const rugs = new Map();
+const rug = i => { if (!rugs.has(i)) { const P = new Builder(), F = { P, r: Math.random, m(l, r) { P.m(l, r); return F; } }; cloth(F, 0, 0.004, 0, 1.0, 1.55, 0.05, "#8f3a34", { mess: 0.035, edge: 0.06, seed: i * 7 + 3, stripe: "#d9c6a0" }); pillow(F, 0, 0.05, -0.5, 0.1, "#ece6d8", 0.46, 0.3, 0.11); rugs.set(i, P.geometry()); } const m = new THREE.Mesh(rugs.get(i), solidMat); m.userData.shared = true; m.castShadow = m.receiveShadow = true; return m; };
 /** 거점에 놓은 물건을 그린다. */
 export function decorate(R, list) {
-  if (R.decor) { R.group.remove(R.decor); R.decor.traverse(o => o.geometry?.dispose()); }
-  const g = (R.decor = new THREE.Group()), B = new Builder(), G = new Builder();
+  if (R.decor) R.group.remove(R.decor); const g = (R.decor = new THREE.Group()); R.lamps.length = R.base;
   list.slice(0, R.slots.length).forEach((k, i) => {
-    const [x, z] = R.slots[i];
-    if (k === "blanket") { B.box(x, 0.01, z, 0.95, 0.08, 1.5, "#c98a5a", 0, i); B.box(x, 0.09, z, 0.6, 0.1, 0.8, "#dba877", 0, i + 0.2); }
-    if (k === "lamp") { B.cyl(x, 0, z, 0.16, 0.14, 0.04, "#4a4f4c", 0, 12); B.cyl(x, 0, z, 0.018, 0.018, 1.25, "#4a4f4c", 0, 6); G.cyl(x, 1.2, z, 0.26, 0.15, 0.3, rgb("#ffcf86").map(v => v * 1.7), 0, 14); const l = new THREE.PointLight("#ffc27a", 5, 7, 1.6); l.position.set(x, 1.3, z); g.add(l); }
-    if (k === "radio") { B.box(x, 0, z, 0.5, 0.4, 0.3, "#8a6a48"); B.box(x, 0.4, z, 0.46, 0.26, 0.2, "#a8703f"); G.box(x + 0.1, 0.5, z + 0.105, 0.16, 0.07, 0.01, rgb("#ffc870").map(v => v * 1.8)); }
-    if (k === "plant") { B.cyl(x, 0, z, 0.15, 0.2, 0.32, "#b5714a", 0, 10); for (let n = 0; n < 4; n++) B.blob(x + Math.sin(n * 1.7) * 0.14, 0.52 + n * 0.12, z + Math.cos(n * 1.7) * 0.14, 0.17, 0.2, 0.17, "#5c7d52", 0, 0.2, n); }
-    if (k === "stove") { B.cyl(x, 0, z, 0.24, 0.24, 0.08, "#3b4442", 0, 14); G.cyl(x, 0.12, z, 0.17, 0.17, 0.3, rgb("#ff7a2e").map(v => v * 1.9), 0, 14); B.cyl(x, 0.44, z, 0.24, 0.22, 0.08, "#3b4442", 0, 14); B.cyl(x, 0.52, z, 0.13, 0.1, 0.16, "#c9b26a", 0, 12); const l = new THREE.PointLight("#ff8a3e", 4, 6, 1.6); l.position.set(x, 0.6, z); g.add(l); }
-    if (k === "globe") { B.box(x, 0, z, 0.4, 0.45, 0.4, "#a9885c"); B.cyl(x, 0.45, z, 0.13, 0.11, 0.07, "#5a4030", 0, 12); G.blob(x, 0.64, z, 0.13, 0.13, 0.13, rgb("#cfeef2").map(v => v * 1.1)); }
+    let [x, z, y = 0] = R.slots[i]; const face = Math.atan2(-x, -z); if (!y && SMALL[k]) { const c = crate(); c.position.set(x, 0, z); c.rotation.y = i * 0.7; g.add(c); y = c.userData.h; }
+    const o = k === "blanket" ? rug(i) : thing(k); o.position.set(x, y, z); o.rotation.y = face; g.add(o); const l = LIGHTS[k]; if (l) { const c = rgb(l[0]); R.lamps.push([x, y + l[3], z, c[0] * l[1], c[1] * l[1], c[2] * l[1], l[2], 2]); }
   });
-  if (!B.empty) g.add(new THREE.Mesh(B.geometry(), litMat));
-  if (!G.empty) g.add(new THREE.Mesh(G.geometry(), glowBasic));
-  R.group.add(g);
+  R.dirty = true; R.group.add(g);
 }

@@ -1,0 +1,48 @@
+# 빈 새벽
+
+사람이 거의 사라진 한국을 1인칭으로 걷는 3D 브라우저 게임. 실제 지도의 길, 건물, 숲, 바다, 학교 운동장 위를 걷는다.
+설치, 로그인, 서버, 키가 필요 없다. 컴퓨터의 크롬이나 엣지에서 키보드와 마우스로 한다.
+
+**바로 하기: https://moriochoradio.github.io/empty-dawn/**
+
+- 걷다 보면 만나는 이상한 일 열일곱 가지를 사진으로 찍는다. 열여섯 가지를 찍으면 마지막 새벽이 온다.
+- 마음에 드는 건물에 들어가 거점으로 삼고 지낸다.
+- 쫓아오는 것도, 죽는 일도 없다.
+
+## 실행
+
+```
+npm install
+npm run dev      # http://localhost:4321/
+npm test
+npm run build    # dist/ 를 정적 호스팅에 그대로 올리면 된다
+```
+
+## 조작
+
+- **빈 새벽**: WASD 걷기, Shift 뛰기, E 살펴보기, F 사진, Tab 가방, J 기록장, M 지도, B 이 건물에서 지내기, Esc 멈춤과 설정
+
+소리 크기, 음악, 마우스 빠르기, 화면 품질은 멈춤 화면에서 바꾼다. 느린 컴퓨터에서는 해상도가 저절로 낮아진다.
+진행은 이 브라우저에만 저장된다 (`empty-dawn-v1`, `empty-dawn-set`).
+
+## 어떻게 만들어졌나
+
+- `src/tiles.js`: 지도 타일 한 장을 길, 건물, 숲, 물로 푼다. 지도에 건물이 빠진 길가는 채우고, 건물이 드문 곳은 풀밭과 소나무로, 학교 터는 모래 운동장으로, 제주의 가로수는 야자수로, 건물 사이 빈터는 주차장으로 둔다. `src/hanokzones.js` 안의 건물은 한옥이 된다.
+- `src/local.js`, `src/kit/real.js`, `src/kit/cafe.js`: 진짜 건물 윤곽, 층수, 가게 이름을 쓰는 동네(용인 보정동 · 죽전역). 자료는 `node tools/local.mjs bojeong 37.308,127.094,37.334,127.128` 로 다시 만든다(가게 이름까지 넣으려면 `tools/shops.py` 로 뽑은 json 을 뒤에 붙인다).
+- `src/kit/posts.js`: 나무, 전봇대, 자판기, 정류장과 지하철 벽처럼 몸이 걸리는 것들.
+- `src/kit/`: 도시. 벽, 간판, 땅, 나무, 한옥, 방, 조명, 그림자, 거울 반사, 화면 후처리.
+- `src/materials.js`: 하늘과 구름, 해와 달.
+- `src/interior.js`, `src/kit/ondol.js`: 건물 안. 편의점, 마트, 백화점, 찜질방, 한옥 등.
+- `src/phenomena.js`, `src/wonder.js`, `src/story.js`: 이상한 일, 재난문자, 일정.
+- `dev.html`: 만들 때 재질과 모형을 보는 화면. 빌드에는 들어가지 않는다.
+
+## 출처
+
+- 용인 보정동 가게 이름: 소상공인시장진흥공단 [상가(상권)정보](https://www.data.go.kr/data/15083033/fileData.do) 2026년 9월 자료(이용허락범위 제한 없음)에서 길에 간판을 거는 업종만 골라 썼다.
+- 지도: © [OpenStreetMap 기여자](https://www.openstreetmap.org/copyright), 타일은 [OpenFreeMap](https://openfreemap.org), 장소 검색은 [Nominatim](https://nominatim.org). 찾기를 누르거나 지도에서 곳을 고를 때만 한 번 묻는다.
+- 재질과 일부 모형: [Poly Haven](https://polyhaven.com) (CC0)
+- 글꼴: Google Fonts (Gothic A1 외)
+
+`public/local/bojeong.json` 의 건물 자료는 OpenStreetMap 에서 뽑은 것이라 [ODbL](https://opendatacommons.org/licenses/odbl/) 을 따른다.
+
+건물 안, 파출소 위치, 재난문자는 모두 지어낸 것이다. 가게 이름도 용인 보정동 말고는 지어낸 것이고, 보정동에서도 간판의 생김새와 자리는 실제와 다르다. 게임 속 일은 실제 가게와 관계가 없다.
