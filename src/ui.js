@@ -5,13 +5,14 @@ import { optsHtml, optsBind } from "./opts.js";
 
 const NEED = [["full", "food", "배부름"], ["warm", "warm", "온기"], ["rest", "rest", "기운"]];
 const need = (v, on = "on") => NEED.map(([k, i, n]) => `<div class="need ${v[k] < 20 ? "low" : ""} ${typeof on === "function" ? (on(k) ? "on" : "") : on}">${icon(i)}<span>${n}</span><i><u style="transform:scaleX(${Math.round(v[k]) / 100})"></u></i></div>`).join("");
-const KEYS = [["W A S D", "걷기"], ["Shift", "뛰기"], ["E", "살펴보기, 말 걸기, 들어가기"], ["F", "사진 찍기"], ["Tab", "가방"], ["J", "기록장"], ["M", "지도"], ["B", "이 건물에서 지내기"], ["N", "소리 켜고 끄기"]];
+const KEYS = [["W A S D", "걷기"], ["Shift", "뛰기"], ["Space", "뛰어오르기, 차에서는 손 브레이크"], ["C", "앉기"], ["E", "살펴보기, 말 걸기, 타고 내리기"], ["L", "손전등, 전조등"], ["H", "손 흔들기, 경적"], ["V", "운전석과 차 밖"], ["T", "차로 다른 동네 가기"], ["F", "사진 찍기"], ["Tab", "가방"], ["J", "기록장"], ["M", "지도"], ["B", "이 건물에서 지내기"], ["N", "소리 켜고 끄기"]];
 
 const HUE = { store: "#2c6fd1", mart: "#2f8a4e", dept: "#6b4fa0", sauna: "#d4552a", pharm: "#1b9488", stop: "#4d5357", subway: "#1b1c1e" }, NAME = { ...TYPE_NAME, stop: "버스 정류장", subway: "지하철" }, PATH = {};
 export function buildUI(root) {
   root.innerHTML = `
   <div id="play" style="opacity:0;transition:opacity 1s">
     <div id="place" class="hud"><b></b><span></span></div>
+    <div id="quest" class="hud"></div><div id="mark" class="hud"><i></i><span></span></div><div id="chap" class="hud"></div>
     <div id="need" class="hud"></div><div id="area" class="hud"></div>
     <div id="dot" class="hud"></div><div id="prompt" class="hud"></div>
   </div>
@@ -32,7 +33,7 @@ export function buildUI(root) {
   <div class="panel map" id="p-where"></div>
   <div id="flash"></div>`;
   const q = s => root.querySelector(s);
-  let onClose = () => {}, sayDone = null, sayTimer = 0, toastTimer = 0, alertTimer = 0, gotTimer = 0, areaTimer = 0, talking = false, shot = "", tour = null, gmap = null, pic = () => "";
+  let onClose = () => {}, sayDone = null, sayTimer = 0, toastTimer = 0, alertTimer = 0, gotTimer = 0, areaTimer = 0, talking = false, chapTimer = 0, shot = "", tour = null, gmap = null, pic = () => "";
   const show = {}, last = {};
   const sheet = (id, title, body) => {
     const el = q(`#p-${id} .sheet`);
@@ -73,6 +74,13 @@ export function buildUI(root) {
       for (const [k] of NEED) { if (s[k] < 35 || s[k] > (last[k] ?? 101) + 2) show[k] = t + 4500; last[k] = s[k]; }
       const h = need(s, k => show[k] > t); if (h !== last.need) q("#need").innerHTML = last.need = h;
     },
+    /** 지금 할 일 한 줄과 남은 거리 */
+    quest(o) { const h = o ? `<b>${esc(o.title)}</b><span>${esc(o.text)}</span>${o.d == null ? "" : `<em>${o.d > 950 ? `${(o.d / 1000).toFixed(1)}km` : `${Math.round(o.d / 5) * 5}m`}</em>`}` : ""; if (h !== last.q) q("#quest").innerHTML = last.q = h; },
+    /** 갈 곳이 있는 쪽. x, y 는 화면 비율(0~1), 없으면 null */
+    mark(p) { const m = q("#mark"); if (!p) { if (last.m) { m.style.display = "none"; last.m = 0; } return; } if (!last.m) { m.style.display = "block"; last.m = 1; } m.style.transform = `translate(${(p.x * root.offsetWidth).toFixed(1)}px,${(p.y * root.offsetHeight).toFixed(1)}px)`; m.classList.toggle("edge", !!p.edge); const t = p.d > 950 ? `${(p.d / 1000).toFixed(1)}km` : `${Math.round(p.d)}m`; if (t !== last.md) m.lastElementChild.textContent = last.md = t; },
+    chapter(n, t) { clearTimeout(chapTimer); const el = q("#chap"); el.innerHTML = `<span>${n}장</span>${esc(t)}`; el.classList.add("on"); chapTimer = setTimeout(() => el.classList.remove("on"), 5200); },
+    /** 뒤지는 동안 채워지는 줄 */
+    progress(v, t) { const h = v == null ? "" : `<div class="dig">${t}<i><u style="transform:scaleX(${v.toFixed(2)})"></u></i></div>`; if (h !== last.p) q("#prompt").innerHTML = last.p = h; },
     prompt(h) { if (h !== last.p) q("#prompt").innerHTML = last.p = h; },
     /** 대사 한 줄. E 나 클릭, 또는 시간이 지나면 다음으로 넘어간다. */
     say(text, who) {
@@ -113,22 +121,24 @@ export function buildUI(root) {
       const el = sheet("bag", `가방 <small>${s.bag.length} / 16</small>`, `<div class="two"><div class="slots">${ks.map(k => `<button type="button" class="slot ${k === sel ? "on" : ""}" data-k="${k}" aria-label="${I[k].name}">${img(k)}${n[k].length > 1 ? `<em>${n[k].length}</em>` : ""}</button>`).join("")}${Array.from({ length: Math.max(0, 12 - ks.length) }, () => `<div class="slot"></div>`).join("")}</div><div class="info"></div></div>`);
       const info = k => {
         const it = I[k], e = it && [it.full && `배부름 +${it.full}`, it.warm && `온기 +${it.warm}`, it.rest && `기운 +${it.rest}`, it.decor && `아늑함 +${it.cozy}`].filter(Boolean).join("   ");
-        el.querySelector(".info").innerHTML = `${it ? `${img(k)}<h3>${it.name}</h3><p>${it.note}</p>${e ? `<p class="eff">${e}</p>` : ""}<div class="act">${it.full || it.warm || it.rest ? `<button class="main" type="button" data-use="${n[k][0]}">${it.full ? "먹기" : "쓰기"}</button>` : ""}<button class="plain" type="button" data-drop="${n[k][0]}">두고 가기</button></div>` : `<p class="empty">비어 있습니다. 불 켜진 건물에 들어가 보세요.</p>`}<div class="now">${need(s)}</div>`;
+        el.querySelector(".info").innerHTML = `${it ? `${img(k)}<h3>${it.name}</h3><p>${it.note}</p>${e ? `<p class="eff">${e}</p>` : ""}<div class="act">${it.full || it.warm || it.rest || it.fuel ? `<button class="main" type="button" data-use="${n[k][0]}">${it.full ? "먹기" : it.fuel ? "차에 넣기" : "쓰기"}</button>` : ""}${it.keep ? "" : `<button class="plain" type="button" data-drop="${n[k][0]}">두고 가기</button>`}</div>` : `<p class="empty">비어 있습니다. 불 켜진 건물에 들어가 보세요.</p>`}<div class="now">${need(s)}</div>`;
         const u = el.querySelector("[data-use]"), d = el.querySelector("[data-drop]"); if (u) u.onclick = () => on.use(+u.dataset.use, k); if (d) d.onclick = () => on.drop(+d.dataset.drop, k);
         for (const b of el.querySelectorAll("[data-k]")) b.classList.toggle("on", b.dataset.k === k);
       };
       for (const b of el.querySelectorAll("[data-k]")) { b.onclick = () => info(b.dataset.k); b.ondblclick = () => { const it = I[b.dataset.k]; if (it.full || it.warm || it.rest) on.use(n[b.dataset.k][0], b.dataset.k); }; }
       info(sel);
     },
-    album(P, s, I) {
+    album(P, s, I, book, on) {
+      const B = book && `<div class="todo">${book.main ? `<div><h3 class="part">${book.main.title} <small>${book.main.no} / ${book.main.of}장</small></h3><p>${esc(book.main.text)}</p></div>` : book.end ? `<div><h3 class="part">교대</h3><p>이제 불은 돌아가면서 켠다. 차에서 라디오를 켜 보자.</p></div>` : ""}${book.side ? `<div><h3 class="part">${book.side.title} <small>부탁받은 일</small></h3><p>${esc(book.side.text)}</p><div class="row"><button type="button" class="plain" data-pin>${book.pin === "main" ? "이 일을 먼저 표시" : "이야기를 먼저 표시"}</button><button type="button" class="plain" data-quit>그만두기</button></div></div>` : ""}</div>${book.tapes.length ? `<h3 class="part">테이프</h3><div class="row tapes">${book.tapes.map(n => `<button type="button" class="plain" data-tape="${n}">${img("tape")}${n}번 다시 듣기</button>`).join("")}</div>` : ""}<h3 class="part">사진</h3>`;
       const ids = Object.keys(P).sort((a, b) => !!s.found[b] - !!s.found[a]), n = ids.filter(i => s.found[i]).length;
-      sheet("album", `기록장 <small>${n} / ${ids.length}</small>`, `<div class="album">${ids.filter(i => s.found[i]).map(id => {
+      sheet("album", `기록장 <small>사진 ${n} / ${ids.length}</small>`, `${B || ""}<div class="album">${ids.filter(i => s.found[i]).map(id => {
         const f = s.found[id], p = P[id];
         return `<figure><img class="pic" src="${f.img}" alt="${p.name}"><b>${p.name}</b><span>${p.text}</span><span>${esc(f.place)} · <a href="${f.img}" download="빈새벽_${p.name}.jpg">사진 저장</a></span></figure>`;
       }).join("")}</div>
       ${n < ids.length ? `<h3 class="part" ${n ? "" : 'style="margin-top:0"'}>들리는 이야기</h3><ul class="talk">${ids.filter(i => !s.found[i]).map(i => `<li>${P[i].hint}</li>`).join("")}</ul>` : ""}
       ${s.free?.length ? `<h3 class="part">그냥 찍은 것</h3><div class="album">${s.free.map(f => `<figure><img class="pic" src="${f.img}" alt="거리 사진"><span style="margin-top:8px">${esc(f.place)} · <a href="${f.img}" download="빈새벽.jpg">사진 저장</a></span></figure>`).join("")}</div>` : ""}
       ${s.odd.length ? `<h3 class="part">주운 것들</h3><div class="odd">${s.odd.map(k => `<div>${img(k)}<p><b>${I[k].name}</b><span>${I[k].note}</span></p></div>`).join("")}</div>` : ""}`);
+      const el = q("#p-album .sheet"); for (const b of el.querySelectorAll("[data-tape]")) b.onclick = () => on.tape(+b.dataset.tape); el.querySelector("[data-quit]")?.addEventListener("click", on.quit); el.querySelector("[data-pin]")?.addEventListener("click", on.pin);
     },
     base(room, base, s, I, on) {
       const cozy = base.decor.reduce((a, k) => a + I[k].cozy, 0), have = {}; for (const k of s.bag) if (I[k].decor) have[k] = (have[k] || 0) + 1; const ks = Object.keys(have);
@@ -146,20 +156,20 @@ export function buildUI(root) {
     },
     travel(places, cur, kind, go) {
       const el = q("#p-travel"), list = places.filter(p => p.id !== cur.id);
-      chooser(el, { theme: LIGHT, places: list, head: kind === "train" ? "이 열차는 어디로든 갑니다" : "기사님은 없고 노선도만 있습니다", button: "여기서 내리기", pick: go, back: () => onClose() });
+      chooser(el, { theme: LIGHT, places: list, head: kind === "car" ? "어디로 몰고 갈까요?" : kind === "train" ? "이 열차는 어디로든 갑니다" : "기사님은 없고 노선도만 있습니다", button: kind === "car" ? "여기로 출발하기" : "여기서 내리기", pick: go, back: () => onClose() });
     },
     pause(on) {
       const el = sheet("pause", "잠시 멈춤", `<div class="keys">${KEYS.map(([k, t]) => `<div>${k.split(" ").map(x => `<kbd>${x}</kbd>`).join("")}</div><span>${t}</span>`).join("")}</div>${optsHtml(true)}<div class="row"><button type="button" class="main" data-go>계속하기</button><button type="button" class="plain" data-out>처음 화면으로</button></div>`);
       optsBind(el); el.querySelector("[data-go]").onclick = () => onClose(); el.querySelector("[data-out]").onclick = on.out;
     },
-    map(world, me, s) {
+    map(world, me, s, goal, car) {
       const [lon, lat] = world.lonLat(me.x, me.z), SHOP = ["store", "mart", "dept", "sauna", "pharm"], el = q("#p-map .full"); gmap?.stop();
       const marks = [], at0 = a => world.lonLat(a.x, a.z), put = (k, a) => { const [o, l] = at0(a); marks.push({ k, lon: o, lat: l }); }; let shown = [];
       for (const c of world.live.values()) for (const a of c.act) { if (a.kind === "subway" || a.kind === "stop") put(a.kind, a); else if (a.kind === "door" && SHOP.includes(a.b.type)) put(a.b.type, a); }
       const RANK = { subway: 0, sauna: 1, dept: 1, mart: 2, pharm: 3, stop: 4, store: 5 }; marks.sort((a, b) => RANK[a.k] - RANK[b.k]);
       const near = p => { const hit = shown.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 27); if (!hit) shown.push(p); return hit; };
       const has = new Set(marks.map(m => m.k)); q("#p-map .key").innerHTML = Object.keys(HUE).filter(k => has.has(k)).map(k => `<span>${icon(k, 24).replace('class="ic"', `class="ic" style="background:${HUE[k]}"`)}${NAME[k]}</span>`).join("");
-      gmap = new Atlas(el, { theme: LIGHT, pins: s.bases.map(b => ({ ...b, name: `내 거점: ${b.name}`, kind: "sel" })), over: (g, at) => {
+      gmap = new Atlas(el, { theme: LIGHT, pins: [...s.bases.map(b => ({ ...b, name: `내 거점: ${b.name}`, kind: "home" })), ...(goal ? [{ ...goal, name: goal.text, kind: "sel" }] : []), ...(car ? [{ ...car, name: "내 차", kind: "car" }] : [])], over: (g, at) => {
         shown = [];
         if (gmap?.z > 14.4) for (const [x, y, k] of marks.map(m => [...at(m.lon, m.lat), m.k]).filter(p => !near(p))) {
           g.fillStyle = "#fff"; g.beginPath(); g.arc(x, y, 12, 0, 7); g.fill(); g.fillStyle = HUE[k]; g.beginPath(); g.arc(x, y, 10.5, 0, 7); g.fill();

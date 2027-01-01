@@ -101,7 +101,7 @@ export function parseTile(buf, tx, ty, meters, loc = null) {
   const cs = CU * mpu;
   const cells = Array.from({ length: GRID * GRID }, (_, i) => ({
     key: `${tx}/${ty}/${i}`, ix: i % GRID, iy: Math.floor(i / GRID), size: cs,
-    buildings: [], quads: [], segs: [], water: [], land: [], lamps: [], poles: [], wires: [], trees: [], subways: [], crossings: [], stops: [], props: [], cafe: [],
+    buildings: [], quads: [], segs: [], water: [], land: [], lamps: [], poles: [], wires: [], trees: [], subways: [], fuels: [], crossings: [], stops: [], props: [], cafe: [],
   }));
   const cellAt = (x, z) => {
     const i = Math.floor(x / cs), j = Math.floor(z / cs);
@@ -361,6 +361,7 @@ export function parseTile(buf, tx, ty, meters, loc = null) {
       if (!c.subways.some(q => Math.hypot(q.x - x, q.z - z) < 25)) c.subways.push({ x, z, name: f.properties["name:ko"] || f.properties.name || "" });
       return;
     }
+    if (s === "fuel") { if (!c.fuels.some(q => Math.hypot(q.x - x, q.z - z) < 30)) c.fuels.push({ x, z, name: f.properties["name:ko"] || f.properties.name || "" }); return; }
     if (!k || known(x, z)) return;
     let best = null, bd = 25;
     for (const b of c.buildings) {
@@ -384,7 +385,7 @@ export function parseTile(buf, tx, ty, meters, loc = null) {
   // 진짜 가게 이름은 그 자리에 있는 건물에 단다.
   if (loc) for (const [lat, lon, t, name, lv] of loc.shops) {
     const [x, z] = at0(lat, lon), c = cellAt(x, z); if (!c) continue; let best = null, bd = 24;
-    for (const d of cells) if (Math.abs(d.ix - c.ix) < 2 && Math.abs(d.iy - c.iy) < 2) for (const b of d.buildings) { if (!b.loc) continue; const q = pointInPoly(x, z, b.poly) ? -1 : Math.min(...b.poly.map((p, i) => segPoint(x, z, ...p, ...b.poly[(i + 1) % b.poly.length]).d)) + ("asv".includes(b.loc.k) ? 9 : 0); if (q < bd) { bd = q; best = b; } }
+    for (const d of cells) if (Math.abs(d.ix - c.ix) < 2 && Math.abs(d.iy - c.iy) < 2) for (const b of d.buildings) { if (!b.loc || Math.abs(b.cx - x) > b.per / 2 + 24 || Math.abs(b.cz - z) > b.per / 2 + 24) continue; const q = pointInPoly(x, z, b.poly) ? -1 : Math.min(...b.poly.map((p, i) => segPoint(x, z, ...p, ...b.poly[(i + 1) % b.poly.length]).d)) + ("asv".includes(b.loc.k) ? 9 : 0); if (q < bd) { bd = q; best = b; } }
     if (!best || best.loc.name === name || best.loc.shops.some(s => s.name === name)) continue; best.loc.shops.push({ x, z, t, name, lv }); if ("dekt".includes(best.loc.k)) continue;
     if ("vxa".includes(best.loc.k) || !best.shop) best.shop = !best.apt && best.loc.k !== "s" && best.loc.k !== "p"; const to = { store: "store", pharm: "pharm", mart: best.area < 260 ? "store" : "mart", eat: "eat", cafe: "eat" }[t]; if (to && lv < 2 && best.shop && !best.fixed) { best.type = to; best.fixed = to !== "eat"; }
   }
@@ -443,7 +444,7 @@ export function parseTile(buf, tx, ty, meters, loc = null) {
           if (q < 0.16 && !blocked(x3, z3, 0.8)) cellAt(x3, z3).stops.push({ x: x3, z: z3, nx: uz, nz: -ux, ux, uz, w: r.w });
         } else {
           const [x, z] = at(r.w / 2 + 0.35);
-          if (known(x, z)) {
+          if (known(x, z) && !(loc.old && !inCafe(x, z))) {
             // 신도시는 전깃줄이 땅속에 있어 전봇대가 없다. 카페거리에는 가로수가 줄지어 선다.
             last = null; if (inCafe(x, z)) { n++; next += 31; continue; }
             const [x7, z7] = at(r.w / 2 + 0.4, 7); if (t + 7 < L && !blocked(x7, z7, 0.1)) cellAt(x7, z7)?.lamps.push({ x: x7, z: z7, dx: uz, dz: -ux, r: hash(q, 5), big: true, hue: 0 });

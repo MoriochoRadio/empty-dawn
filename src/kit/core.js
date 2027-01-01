@@ -12,6 +12,8 @@ export const K = {
   tMirror: { value: null }, uMirrorM: { value: new THREE.Matrix4() }, uMirrorOn: { value: 0 },
   tSign: { value: null }, uIn: { value: 0 }, tGoods: { value: null }, uGlass: { value: null },
   tLamp: { value: null }, tGrid: { value: null }, uGrid: { value: new THREE.Vector3(0, 0, 5) }, uLampK: { value: 1 },
+  /** 전조등과 손전등: 자리, 방향, 두 등 사이의 반쪽, (세기, 바깥 각의 cos, 닿는 거리, 등이 둘이면 1) */
+  uBeam: { value: new THREE.Vector3() }, uBeamD: { value: new THREE.Vector3(0, 0, -1) }, uBeamR: { value: new THREE.Vector3() }, uBeamK: { value: new THREE.Vector4(0, 0.9, 40, 0) },
   /** 위에서 내려다볼 때 건물 위쪽을 잘라 낸다 */
   uCut: { value: 1e4 },
   /** 비치는 면의 높이와 물결 무늬 세기 */
@@ -49,10 +51,16 @@ export async function loadTextures(renderer, S = 1024, progress = () => {}) {
 }
 
 export const LAMP = /* glsl */ `
-uniform sampler2D tLamp,tGrid;uniform vec3 uGrid;uniform float uLampK,uIn;
+uniform sampler2D tLamp,tGrid;uniform vec3 uGrid;uniform float uLampK,uIn;uniform vec3 uBeam,uBeamD,uBeamR;uniform vec4 uBeamK;
 float flick(float f){return f>.93?(.35+.65*step(.18,h11(floor(uTime*9.)+f*99.)))*(.7+.3*step(.5,h11(floor(uTime*1.3)+f*31.))):1.;}
+/** 전조등이나 손전등 한 줄기 */
+void beamSum(vec3 P,vec3 N,vec3 V,float rough,vec3 dc,vec3 sc,inout vec3 dif,inout vec3 spe){
+ for(int s=0;s<2;s++){vec3 L=uBeam+uBeamR*(s==0?1.:-1.)-P;float d2=dot(L,L),d=sqrt(d2);if(d<uBeamK.z&&(s==0||uBeamK.w>.5)){L/=d;float c=-dot(L,uBeamD);
+  float e=smoothstep(uBeamK.y,mix(uBeamK.y,1.,.75),c);if(e>0.){float x=d/uBeamK.z,at=(1.-x*x);at=at*at/(1.+d2*.011)*e*(.55+.45*smoothstep(mix(uBeamK.y,1.,.6),1.,c));float up=dot(-L,vec3(0.,1.,0.));at*=mix(1.,1.-smoothstep(.0,.07,up)*.86,uBeamK.w);
+   float nl=max(dot(N,L),0.);vec3 E=vec3(1.,.93,.80)*uBeamK.x*at*nl;dif+=E*dc*.3183;vec3 h=normalize(L-V);float al=max(rough*rough,.02),nh=max(dot(N,h),0.),t=nh*nh*(al*al-1.)+1.;spe+=E*sc*min(al*al/(3.1416*t*t)*.25/max(nl*.5+.5,.1),6.);}}}}
 /** 가까운 등불 여덟 개의 빛을 더한다 */
 void lampSum(vec3 P,vec3 N,vec3 V,float rough,vec3 dc,vec3 sc,inout vec3 dif,inout vec3 spe){
+ if(uBeamK.x>.001)beamSum(P,N,V,rough,dc,sc,dif,spe);
  vec2 g=(P.xz-uGrid.xy)/uGrid.z;if(g.x<0.||g.y<0.||g.x>=64.||g.y>=64.)return;ivec2 c=ivec2(g);
  for(int k=0;k<2;k++){vec4 id=texelFetch(tGrid,c+ivec2(k*64,0),0)*255.;for(int i=0;i<4;i++){int q=int(id[i]+.5)-1;if(q<0)return;
   vec4 a=texelFetch(tLamp,ivec2(q,0),0),b=texelFetch(tLamp,ivec2(q,1),0);vec3 L=a.xyz-P;float d2=dot(L,L),d=sqrt(d2);if(d>a.w)continue;L/=d;

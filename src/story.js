@@ -1,14 +1,25 @@
 /** 게임에 나오는 글. 재난문자는 담담한 안내문 말투를 지킨다. */
 export const PLACES = [
+  { id: "yangpyeong", name: "서울 양평동", lat: 37.5253, lon: 126.8845, line: "역과 공장 골목, 안양천" },
   { id: "euljiro", name: "서울 을지로", lat: 37.5663, lon: 126.9917, line: "간판과 골목" },
-  { id: "haeundae", name: "부산 해운대", lat: 35.1609, lon: 129.1622, line: "바다 위를 걸을 수 있다" },
-  { id: "jeonju", name: "전주 한옥마을", lat: 35.8153, lon: 127.153, line: "낮은 지붕들" },
-  { id: "dongtan", name: "화성 동탄", lat: 37.2053, lon: 127.0735, line: "아파트 숲" },
-  { id: "jeju", name: "제주 서귀포", lat: 33.2482, lon: 126.5636, line: "섬의 밤" },
-  { id: "gangneung", name: "강릉 안목", lat: 37.7716, lon: 128.9477, line: "커피와 파도" },
-  { id: "incheon", left: true, name: "인천 개항장", lat: 37.4738, lon: 126.6215, line: "오래된 항구" },
-  { id: "ulleung", name: "울릉 도동", lat: 37.4838, lon: 130.9035, line: "막차가 없는 곳" },
+  { id: "hongdae", left: true, name: "서울 홍대입구", lat: 37.55595, lon: 126.9226, line: "불 켜진 가게들" },
+  { id: "gangnam", name: "서울 강남역", lat: 37.49905, lon: 127.0266, line: "넓은 길과 높은 건물" },
+  { id: "incheon", left: true, name: "인천 개항장", lat: 37.4716, lon: 126.6262, line: "오래된 항구와 월미도" },
   { id: "bojeong", here: true, name: "용인 보정동", lat: 37.32112, lon: 127.11012, line: "카페거리와 죽전역" },
+  { id: "dongtan", left: true, name: "화성 동탄", lat: 37.2053, lon: 127.0735, line: "아파트 숲" },
+  { id: "sokcho", name: "속초", lat: 38.2040, lon: 128.5912, line: "시장과 해수욕장" },
+  { id: "gangneung", name: "강릉 안목", lat: 37.7716, lon: 128.9477, line: "커피와 파도" },
+  { id: "ulleung", name: "울릉 도동", lat: 37.4838, lon: 130.9035, line: "막차가 없는 곳" },
+  { id: "taean", left: true, name: "태안 꽃지", lat: 36.5043, lon: 126.3356, line: "서해로 지는 해" },
+  { id: "daecheon", left: true, name: "보령 대천", lat: 36.3062, lon: 126.5166, line: "물이 멀리 빠지는 바다" },
+  { id: "daejeon", name: "대전 은행동", lat: 36.3275, lon: 127.4262, line: "역 앞과 으능정이" },
+  { id: "jeonju", name: "전주 한옥마을", lat: 35.8153, lon: 127.153, line: "낮은 지붕들" },
+  { id: "daegu", name: "대구 동성로", lat: 35.8689, lon: 128.5940, line: "골목이 많은 시내" },
+  { id: "gwangju", name: "전남광주 충장로", lat: 35.1484, lon: 126.9162, line: "극장과 지하상가" },
+  { id: "mokpo", left: true, name: "목포", lat: 34.7915, lon: 126.3845, line: "역에서 바다까지" },
+  { id: "yeosu", name: "여수", lat: 34.7405, lon: 127.7326, line: "밤바다와 포구" },
+  { id: "haeundae", name: "부산 해운대", lat: 35.1609, lon: 129.1622, line: "바다 위를 걸을 수 있다" },
+  { id: "jeju", name: "제주 서귀포", lat: 33.2482, lon: 126.5636, line: "섬의 밤" },
 ];
 
 /** 이상한 일. hint 는 기록장에 아직 못 찍었을 때 보인다. */

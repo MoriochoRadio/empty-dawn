@@ -21,4 +21,4 @@ export const I = {
   wind: "M3 9h11a2.700 2.700 0 1 0-2.500-3.700M3 13h15a2.700 2.700 0 1 1-2.500 3.700M3 17h7",
 };
 export const icon = (n, s = 18) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${I[n]}"/></svg>`;
-export const CREDIT = `지도 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap 기여자</a>, OpenFreeMap · 재질 Poly Haven · 건물 안은 모두 지어낸 것이고, 가게 이름은 용인 보정동만 실제입니다`;
+export const CREDIT = `지도 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap 기여자</a>, OpenFreeMap · 재질 Poly Haven · 건물 안은 모두 지어낸 것이고, 가게 이름은 양평동 · 홍대 · 대전 · 속초 등 열여섯 동네만 실제(소상공인시장진흥공단 상가정보)이며, 이야기는 실제 가게와 관계가 없습니다`;

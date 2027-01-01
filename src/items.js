@@ -17,6 +17,11 @@ export const ITEMS = {
   plant: { name: "화분", decor: true, cozy: 1, note: "물을 주지 않아도 자란다." },
   stove: { name: "작은 난로", decor: true, cozy: 3, note: "켜 두면 방이 금방 데워진다." },
   globe: { name: "스노볼", decor: true, cozy: 1, note: "안에 이 동네가 들어 있다. 눈이 온다." },
+  tape: { name: "한미영의 테이프", odd: true, keep: true, note: "옆면에 볼펜으로 번호를 적어 두었다. 기록장에서 다시 들을 수 있다." },
+  coat: { name: "맡긴 코트", odd: true, keep: true, note: "세탁소 비닐이 그대로다. 이름표에 ‘한미영’이라고 적혀 있다." },
+  parcel: { name: "빵 봉투", keep: true, note: "아직 뜨겁다. 먹지 말고 가져다주자." },
+  mail: { name: "편지 묶음", keep: true, note: "받는 사람 이름이 반쯤 번져 있다. 집은 알아볼 수 있다." },
+  gascan: { name: "기름통", fuel: 30, note: "20리터. 차 옆에서 쓰면 기름을 넣을 수 있다." },
   receipt: { name: "내일 날짜 영수증", odd: true, note: "내일 오후 3시 12분, 우유 하나. 회원 이름이 내 이름이다." },
   badge: { name: "사원증", odd: true, note: "사진 칸에 사람 대신 빈 책상이 찍혀 있다." },
   key: { name: "407호 열쇠", odd: true, note: "이 건물은 3층까지다." },
@@ -37,6 +42,7 @@ const T = {
   pharm: ["hotpack", "hotpack", "tea", "sikhye", "receipt"],
   school: ["banana", "bread", "globe", "letter", "photo", "stove"],
   subway: ["coffee", "ticket", "bread", "letter"],
+  car: ["gascan", "gascan", "hotpack", "blanket", "coffee", "banana", "tuna", "ticket", "photo", "radio", "tea"],
   pool: ["shell", "shell", "sikhye"],
 };
 export const lootTable = t => T[t] || T.home;

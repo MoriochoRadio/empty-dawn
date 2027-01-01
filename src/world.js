@@ -20,6 +20,8 @@ export class World {
     this.lamps = new Lamps();
     this.dyn = [];
     this.error = null;
+    /** 칸에 속하지 않는 벽. 내 차처럼 옮겨 다니는 것 */
+    this.extra = { edges: [] };
   }
 
   setRegion(lat, lon) {
@@ -112,13 +114,13 @@ export class World {
   }
 
   /** 벽을 뚫지 않게 밀어낸다. */
-  collide(p, rad = 0.45) {
+  collide(p, rad = 0.45, post = 0.28) {
     // 기둥에 밀려 벽을 넘는 일이 없도록, 건물 안으로 밀리면 되돌린다.
-    const x0 = p.x, z0 = p.z; let hit = false; for (const c of this.cellsNear(p.x, p.z, 6)) if (pushOut(p, c.cell, c.tile, 0.28)) hit = true;
+    const x0 = p.x, z0 = p.z; let hit = false; for (const c of this.cellsNear(p.x, p.z, 6)) if (pushOut(p, c.cell, c.tile, post)) hit = true;
     if (hit && this.inside(p.x, p.z)) { p.x = x0; p.z = z0; }
-    for (let k = 0; k < 2; k++) for (const c of this.live.values()) {
-      const s = c.cell.size;
-      if (p.x < c.x0 - 60 || p.z < c.z0 - 60 || p.x > c.x0 + s + 60 || p.z > c.z0 + s + 60) continue;
+    for (let k = 0; k < 2; k++) for (const c of [...this.live.values(), this.extra]) {
+      const s = c.cell?.size;
+      if (c.cell && (p.x < c.x0 - 60 || p.z < c.z0 - 60 || p.x > c.x0 + s + 60 || p.z > c.z0 + s + 60)) continue;
       for (const e of c.edges) {
         if ((p.x < e[0] - 1 && p.x < e[2] - 1) || (p.x > e[0] + 1 && p.x > e[2] + 1) || (p.z < e[1] - 1 && p.z < e[3] - 1) || (p.z > e[1] + 1 && p.z > e[3] + 1)) continue;
         const h = segPoint(p.x, p.z, e[0], e[1], e[2], e[3]);

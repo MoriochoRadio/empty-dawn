@@ -5,7 +5,7 @@ import { wallMat } from "./wall.js";
 import { groundMat, markMat, waterMat, tideMat, landMat, bakeField, bakeShore, shoreUV, freeField, kerbs } from "./ground.js";
 import { Placer } from "./models.js";
 import { plant } from "./tree.js";
-import { parkCars, carMat } from "./car.js";
+import { parkCars, carMat, GONE } from "./car.js";
 import { U, glowMat } from "../materials.js";
 import { signRect } from "../signs.js";
 import { stationSign, busSign, adPanel, lotSign } from "./board.js";
@@ -88,9 +88,9 @@ function* build(cell, tile, o, st) {
   const trees = cell.trees.map(t => ({ x: t.x - X, z: t.z - Z, s: t.s * (t.kind === 1 ? 1.05 : 1.15), kind: t.kind, r: hash(Math.round(t.x), Math.round(t.z)) })); plant(group, trees, solidMat);
   P.m(-1, 1.5); for (const t of trees) if (t.kind === 1 || t.kind === 3) for (const [a, b, w, d] of [[0, 0.62, 1.3, 0.06], [0, -0.62, 1.3, 0.06], [0.62, 0, 0.06, 1.3], [-0.62, 0, 0.06, 1.3]]) P.box(t.x + a, 0, t.z + b, w, 0.07, d, "#3a3530");
   if (cell.cafe?.length) cafeStreet(cell, { P, D, X, Z, near, lamp, top });
-  for (const s of cell.stops) stop(P, D, s, X, Z, lamp, c, near); for (const p of cell.props) prop(P, D, I, J, p, X, Z, lamp, c, near); for (const s of cell.subways) subway(P, D, s, X, Z, lamp, c, tile, near);
-  const cars = (o.cars ? o.cars(c) : autoCars(cell, tile)).map(q => ({ ...q, x: q.x - X, z: q.z - Z })); c.lod = parkCars(group, cars, true).lod;
-  for (const q of cars) { const w = q.type === "bus" ? 1.2 : 0.95, l = { sedan: 2.35, suv: 2.3, mini: 1.8, truck: 2.55, covered: 2.2, bus: 4.6 }[q.type], ux = Math.cos(q.rot), uz = -Math.sin(q.rot), k = (a, b) => [q.x + X + tile.offX + ux * a - uz * b, q.z + Z + tile.offZ + uz * a + ux * b], cs = [k(-l, -w), k(l, -w), k(l, w), k(-l, w)], ns = [[uz, -ux], [ux, uz], [-uz, ux], [-ux, -uz]]; cs.forEach((p, i) => { const r = cs[(i + 1) % 4]; c.edges.push([p[0], p[1], r[0], r[1], ...ns[i]]); }); if (q.type === "covered") I.put("covered_car", q.x, 0, q.z, q.rot + Math.PI / 2, 1); if (q.r > 0.88 && q.type !== "covered") lamp(q.x + ux * (l + 0.3), 0.7, q.z + uz * (l + 0.3), q.r > 0.94 ? [1, 0.9, 0.75] : [1, 0.45, 0.08], q.r > 0.94 ? 9 : 4, 8, 2.2, q.r > 0.94 ? 1.6 : 0.9); }
+  for (const s of cell.stops) stop(P, D, s, X, Z, lamp, c, near); for (const p of cell.props) prop(P, D, I, J, p, X, Z, lamp, c, near); for (const s of cell.subways) subway(P, D, s, X, Z, lamp, c, tile, near); for (const s of cell.fuels) fuel(P, s, X, Z, lamp, c, tile, cell);
+  const cars = (o.cars ? o.cars(c) : autoCars(cell, tile)).map(q => ({ ...q, id: `${cell.key}:${Math.round(q.x * 2)}:${Math.round(q.z * 2)}`, x: q.x - X, z: q.z - Z })).filter(q => !GONE.has(q.id)); c.cars = cars; c.lod = parkCars(group, cars, true).lod;
+  for (const q of cars) { const w = q.type === "bus" ? 1.2 : 0.95, l = { sedan: 2.35, suv: 2.3, mini: 1.8, truck: 2.55, covered: 2.2, bus: 4.6 }[q.type], ux = Math.cos(q.rot), uz = -Math.sin(q.rot), k = (a, b) => [q.x + X + tile.offX + ux * a - uz * b, q.z + Z + tile.offZ + uz * a + ux * b], cs = [k(-l, -w), k(l, -w), k(l, w), k(-l, w)], ns = [[uz, -ux], [ux, uz], [-uz, ux], [-ux, -uz]]; cs.forEach((p, i) => { const r = cs[(i + 1) % 4]; const e = [p[0], p[1], r[0], r[1], ...ns[i]]; e.car = q.id; c.edges.push(e); }); if (q.type !== "covered" && q.type !== "bus") c.act.push({ kind: "car", q, cell: c, x: q.x + x0, z: q.z + z0, r: 3.1, id: q.id }); if (q.type === "covered") I.put("covered_car", q.x, 0, q.z, q.rot + Math.PI / 2, 1); if (q.r > 0.88 && q.type !== "covered") lamp(q.x + ux * (l + 0.3), 0.7, q.z + uz * (l + 0.3), q.r > 0.94 ? [1, 0.9, 0.75] : [1, 0.45, 0.08], q.r > 0.94 ? 9 : 4, 8, 2.2, q.r > 0.94 ? 1.6 : 0.9), (c.lamps[c.lamps.length - 1].car = q.id); }
   I.build(group); J.build(near); yield;
   if (!Gl.empty) add(Gl.geometry(), glassMat, { cast: false, order: 3 });
   if (!P.empty) add(P.geometry(), solidMat); if (!D.empty) add(D.geometry(), solidMat, { to: near }); if (top) { if (!BP.empty) add(BP.geometry(), solidBld); if (!BD.empty) add(BD.geometry(), solidBld); }
@@ -98,6 +98,8 @@ function* build(cell, tile, o, st) {
   group.updateMatrixWorld(true); return c;
 }
 const mulc = h => rgb(h);
+/** 세워 둔 차 한 대를 거리에서 치운다. 몰고 떠날 때 쓴다. */
+export function takeCar(c, id) { GONE.add(id); c.edges = c.edges.filter(e => e.car !== id); c.lamps = c.lamps.filter(l => l.car !== id); c.act = c.act.filter(a => a.id !== id); }
 export function dropCell(c) { freeField(c.field); for (const q of c.own || []) q.dispose(); c.group.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !o.userData.shared) { if (o.userData.own) { o.geometry.index = null; } o.geometry.dispose(); } }); }
 
 function land(cell, X, Z, add, tile, ly, field) {
@@ -293,6 +295,17 @@ function prop(P, D, I, J, p, X, Z, lamp, c, near) {
     for (let i = 0; i <= 7; i++) { const w = -bw + (bw * 2 * i) / 7, w2 = w * 1.12, aa = b0 + ((b1 - b0) * i) / 7, a2 = b0 + ((b1 + 0.06 - b0) * i) / 7; T(b1, by, b1 + 0.06, by + bh, 0.003, "#2a2f2e", w, w2); T(b0, by, b0, by + bh, 0.003, "#2a2f2e", w, w2); T(aa, by, a2, by + bh, 0.003, "#2a2f2e", -bw, -bw - 0.06); T(aa, by, a2, by + bh, 0.003, "#2a2f2e", bw, bw + 0.06); T(b0, by, b1, by, 0.003, "#2a2f2e", w, w); }
     bx(D, 0.775, 0.68, 0, 0.03, 0.045, 0.06, "#f3efe2", 0.25); bx(D, -0.895, 0.5, 0, 0.02, 0.05, 0.07, "#a3231a", 0.2); act("bike", 2.2);
   } else for (let i = 0; i < 3; i++) { const q = hash(p.r, i), [cx, cz] = f(-0.55 + i * 0.55, 0); if (q < 0.4) pot(D, cx, cz, q * 2.4); else if (q < 0.55) J.put("potted_plant_02", cx, 0, cz, q * 40, 0.8); else J.put(["plastic_crate_01", "cardboard_box_01", "plastic_crate_02", "trashbag"][Math.floor(q * 40) % 4], cx, 0, cz, rot + q, 1.05); }
+}
+/** 주유기 두 대와 지붕, 길가의 값 안내판. 건물과 겹치면 길 쪽으로 옮기고 지붕은 뺀다. */
+function fuel(P, s, X, Z, lamp, c, tile, cell) {
+  const road = tile.nearRoad(s.x, s.z); if (!road) return; const l = Math.hypot(road.x - s.x, road.z - s.z) || 1, nx = (road.x - s.x) / l, nz = (road.z - s.z) / l, hit = (x, z) => cell.buildings.some(b => Math.abs(b.cx - x) < 90 && Math.abs(b.cz - z) < 90 && pointInPoly(x, z, b.poly)), box = (x, z, a, b) => [[-a, -b], [a, -b], [a, b], [-a, b], [0, 0]].some(([p, q]) => hit(x + nz * p + nx * q, z - nx * p + nz * q)); let sx = s.x, sz = s.z, roof = road.gap > 6 && !box(sx, sz, 5, 3.4);
+  if (!roof) { const k = road.gap - 2.3; if (k > 0) { sx += nx * k; sz += nz * k; } const r2 = tile.nearRoad(sx, sz); if (r2 && r2.gap < 1.5) { sx -= nx * (2 - r2.gap); sz -= nz * (2 - r2.gap); } if (box(sx, sz, 1.6, 0.6)) return; }
+  const x = sx - X, z = sz - Z, rot = Math.atan2(nx, nz), f = (a, b) => [x + nz * a + nx * b, z - nx * a + nz * b], bx = (a, y, b, w, h, d, col, e = 0) => { const [px, pz] = f(a, b); P.box(px, y, pz, w, h, d, col, e, rot); }, tone = ["#c8372c", "#1f6b4a", "#24569a", "#d8891f"][Math.floor(hash(s.name, Math.round(s.x)) * 4)], at = roof ? [-2.2, 2.2] : [0];
+  P.m(L.concrete, 0.95); bx(0, 0, 0, roof ? 6.4 : 1.9, 0.16, 1.05, [1.6, 1.58, 1.5]);
+  for (const a of at) { P.m(-1, 0.35); bx(a, 0.16, 0, 0.92, 1.75, 0.5, "#e4e5e1"); bx(a, 1.91, 0, 0.98, 0.2, 0.56, tone); for (const q of [-1, 1]) { bx(a, 1.28, q * 0.255, 0.6, 0.42, 0.02, "#0c1012"); bx(a, 1.42, q * 0.268, 0.5, 0.1, 0.006, "#ffcf6a", 1.6); bx(a, 1.3, q * 0.268, 0.5, 0.08, 0.006, "#ffcf6a", 1.1); for (const k of [-0.24, 0, 0.24]) { bx(a + k, 0.72, q * 0.27, 0.11, 0.3, 0.08, ["#2c8a4e", "#c9a12c", "#22282a"][Math.round(k * 4) + 1]); const [x0, z0] = f(a + k, q * 0.3), [x1, z1] = f(a + k * 1.5, q * 0.42); P.tube([x0, 0.78, z0], [x1, 0.3, z1], 0.016, "#101314", 0, 6); P.tube([x1, 0.3, z1], [...f(a + k * 1.2, q * 0.3).flatMap((v, i) => (i ? [1.1, v] : [v]))], 0.016, "#101314", 0, 6); } } }
+  if (roof) { P.m(-1, 0.5); for (const a of [-3.0, 3.0]) bx(a, 0.16, 0, 0.3, 4.6, 0.3, "#dfe1de"); bx(0, 4.75, 0, 10.4, 0.6, 7.2, "#f0f0ec"); bx(0, 4.95, 0, 10.46, 0.2, 7.26, tone); P.m(-1, 0.4); for (const a of [-3.2, 0, 3.2]) for (const b of [-1.9, 1.9]) bx(a, 4.72, b, 1.1, 0.03, 0.5, "#f4fbff", 3.4); lamp(...f(-2, 0).flatMap((q, i) => (i ? [4.5, q] : [q])), LED, 60, 14, 0, 2.8); lamp(...f(2, 0).flatMap((q, i) => (i ? [4.5, q] : [q])), LED, 60, 14, 0, 2.8); } else lamp(...f(0, 0.9).flatMap((q, i) => (i ? [2.3, q] : [q])), LED, 16, 8, 2);
+  const e = roof ? 3.5 : 1.15, h = 0.6; [[-e, -h], [e, -h], [e, h], [-e, h]].forEach((p, i, r) => { const a = f(...p), b = f(...r[(i + 1) % 4]), m = [[0, -1], [1, 0], [0, 1], [-1, 0]][i], o = f(0, 0), n = f(...m); c.edges.push([a[0] + X + c.offX, a[1] + Z + c.offZ, b[0] + X + c.offX, b[1] + Z + c.offZ, n[0] - o[0], n[1] - o[1]]); });
+  c.act.push({ kind: "fuel", name: s.name, x: sx + c.offX + nx * 0.9, z: sz + c.offZ + nz * 0.9, nx, nz, r: 2.4 });
 }
 function subway(P, D, s, X, Z, lamp, c, data, near) {
   const road = data.nearRoad(s.x, s.z); let nx = 0, nz = 1; if (road) { const l = Math.hypot(road.x - s.x, road.z - s.z) || 1; nx = (road.x - s.x) / l; nz = (road.z - s.z) / l; }

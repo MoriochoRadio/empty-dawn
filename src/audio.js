@@ -90,7 +90,27 @@ export class Sound {
     s.connect(fl).connect(v); v.connect(this.out); const w = c.createGain(); w.gain.value = 0.35; v.connect(w).connect(this.rev);
     s.start(t, Math.random() * 2, dur + 0.05);
   }
-  foot(wet) { if (wet === "snow") { this.burst(1500 + Math.random() * 500, 0.13, 0.08, "bandpass", 0.7); this.burst(420, 0.1, 0.09, "lowpass"); return; } wet ? this.burst(900, 0.28, 0.09, "bandpass", 0.8) : this.burst(240 + Math.random() * 120, 0.09, 0.14, "lowpass", 0.7); }
+  foot(wet) { if (wet === "wood") { this.burst(170 + Math.random() * 60, 0.08, 0.15, "lowpass", 1.4); this.burst(900, 0.03, 0.025); return; } if (wet === "tile") { this.burst(520 + Math.random() * 160, 0.05, 0.1, "bandpass", 1.4); this.burst(200, 0.06, 0.09, "lowpass"); return; } if (wet === "grass") { this.burst(2400 + Math.random() * 900, 0.14, 0.035, "bandpass", 0.6); this.burst(190, 0.08, 0.08, "lowpass"); return; } if (wet === "snow") { this.burst(1500 + Math.random() * 500, 0.13, 0.08, "bandpass", 0.7); this.burst(420, 0.1, 0.09, "lowpass"); return; } wet ? this.burst(900, 0.28, 0.09, "bandpass", 0.8) : this.burst(240 + Math.random() * 120, 0.09, 0.14, "lowpass", 0.7); }
+  /** 달리는 차. rpm 0~1, load 는 밟은 정도, v 는 빠르기(m/s). on 이 거짓이면 끈다. */
+  engine(on, { rpm = 0, load = 0, v = 0, slip = 0, wet = false, inside = true } = {}) {
+    const c = this.ctx; if (!c) return; const t = c.currentTime;
+    if (!this.eng) {
+      if (!on) return; const out = c.createGain(), lp = c.createBiquadFilter(); out.gain.value = 0; lp.type = "lowpass"; lp.Q.value = 0.8; lp.connect(out).connect(this.out); const o = [[1, "sawtooth", 0.3], [0.5, "triangle", 0.55], [2.01, "square", 0.05]].map(([k, type, g]) => { const s = c.createOscillator(), a = c.createGain(); s.type = type; a.gain.value = g; s.connect(a).connect(lp); s.start(); return [s, k]; });
+      const noise = (type, f, q) => { const s = c.createBufferSource(), fl = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.noise; s.loop = true; fl.type = type; fl.frequency.value = f; fl.Q.value = q; a.gain.value = 0; s.connect(fl).connect(a).connect(this.out); s.start(); return { fl, a }; }; this.eng = { out, lp, o, road: noise("lowpass", 300, 0.5), air: noise("bandpass", 900, 0.5), skid: noise("bandpass", 1150, 5) };
+    }
+    const e = this.eng, f = 26 + rpm * 84, k = inside ? 0.7 : 1; for (const [s, m] of e.o) s.frequency.setTargetAtTime(f * m, t, 0.07); e.lp.frequency.setTargetAtTime((inside ? 190 : 420) + rpm * 520 + load * 360, t, 0.08); e.out.gain.setTargetAtTime(on ? (0.05 + rpm * 0.05 + load * 0.045) * k : 0, t, on ? 0.1 : 0.25);
+    const q = on ? Math.min(1, v / 26) : 0; e.road.a.gain.setTargetAtTime(q * (wet ? 0.3 : 0.2), t, 0.15); e.road.fl.frequency.setTargetAtTime(180 + q * 420 + (wet ? 500 : 0), t, 0.2); e.air.a.gain.setTargetAtTime(q * q * 0.05, t, 0.2); e.skid.a.gain.setTargetAtTime(on ? Math.min(0.11, slip * 0.022) : 0, t, 0.05);
+  }
+  ignite() { for (let i = 0; i < 5; i++) setTimeout(() => this.burst(210 + i * 12, 0.1, 0.2, "bandpass", 2.5), i * 110); setTimeout(() => this.burst(120, 0.5, 0.35, "lowpass"), 560); }
+  carDoor() { this.burst(900, 0.04, 0.12, "bandpass", 2); setTimeout(() => { this.burst(130, 0.22, 0.42, "lowpass"); this.burst(700, 0.06, 0.1); }, 130); }
+  locked() { for (let i = 0; i < 2; i++) setTimeout(() => { this.burst(1500, 0.035, 0.16, "bandpass", 3); this.burst(260, 0.07, 0.16, "lowpass"); }, i * 150); }
+  crash(k) { this.burst(95, 0.4, 0.5 * k, "lowpass"); this.burst(900, 0.22, 0.28 * k, "bandpass", 0.7); if (k > 0.5) setTimeout(() => this.burst(4200, 0.5, 0.06 * k, "highpass"), 50); }
+  horn() { const c = this.ctx; if (!c) return; const t = c.currentTime; for (const f of [392, 494]) { const o = c.createOscillator(), v = c.createGain(), l = c.createBiquadFilter(); o.type = "sawtooth"; o.frequency.value = f; l.type = "lowpass"; l.frequency.value = 1700; v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(0.07, t + 0.02); v.gain.setValueAtTime(0.07, t + 0.32); v.gain.linearRampToValueAtTime(0.0001, t + 0.42); o.connect(l).connect(v); v.connect(this.out); v.connect(this.rev); o.start(t); o.stop(t + 0.45); } }
+  rustle() { this.burst(1800 + Math.random() * 2600, 0.07 + Math.random() * 0.1, 0.05 + Math.random() * 0.05, "bandpass", 0.8); if (Math.random() < 0.35) this.burst(300 + Math.random() * 300, 0.06, 0.09, "lowpass"); }
+  gulp() { this.burst(260, 0.1, 0.14, "lowpass", 3); } munch() { this.burst(1400 + Math.random() * 900, 0.07, 0.07, "bandpass", 1.2); }
+  click() { this.burst(2600, 0.025, 0.12, "bandpass", 3); }
+  /** 라디오 잡음. 방송이 나오는 동안만 작게 깔린다. */
+  static(on) { const c = this.ctx; if (!c) return; if (!this.fuzz) { if (!on) return; const s = c.createBufferSource(), f = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.noise; s.loop = true; f.type = "bandpass"; f.frequency.value = 2100; f.Q.value = 0.6; a.gain.value = 0; s.connect(f).connect(a).connect(this.out); s.start(); this.fuzz = a; } if (on) this.burst(2600, 0.16, 0.08, "bandpass", 0.8); this.fuzz.gain.setTargetAtTime(on ? 0.011 : 0, c.currentTime, 0.15); }
   /** 앞서 걷는 발자국. 멀수록 작다 */
   step2(d) { const g = Math.max(0, 1 - d / 22) * 0.07; if (g < 0.004) return; this.burst(1250 + Math.random() * 300, 0.12, g, "bandpass", 0.8); this.burst(380, 0.1, g, "lowpass"); }
   alert() { if (!this.ctx) return; const t = this.ctx.currentTime; for (let i = 0; i < 2; i++) { this.pluck(784, t + i * 0.7, 0.1); this.pluck(1046, t + 0.16 + i * 0.7, 0.09); } }

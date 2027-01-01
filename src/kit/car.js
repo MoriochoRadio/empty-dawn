@@ -85,7 +85,7 @@ vec3 busIn(vec3 p,vec3 d){vec3 lo=vec3(-4.45,.74,-1.09),hi=vec3(4.45,2.56,1.09);
   // 앞뒤: 등, 그릴, 번호판
   float fr=step(x,F+.55)*step(nl.x,-.12),bk=step(Rr-.5,x)*step(.12,nl.x);
   if(fr>.5){float hl=rbx(vec2(z,y),vec2(.62,by-.27),vec2(.19,.055),.04);c=mix(c,vec3(.55,.6,.62),smoothstep(aw,-aw,hl));if(hl<0.)r=.06;float gr=rbx(vec2(z,y),vec2(0.,by-.3),vec2(.36,.05),.03);c=mix(c,vec3(.012)+.05*step(.6,fract(y*38.)),smoothstep(aw,-aw,gr));float lo=rbx(vec2(z,y),vec2(0.,.36),vec2(.55,.05),.03);c=mix(c,vec3(.012),smoothstep(aw,-aw,lo));em+=vec3(1.,.93,.8)*smoothstep(.0,-.03,hl)*step(.94,sd)*4.;}
-  if(bk>.5){float tl=rbx(vec2(z,y),vec2(.66,by-.2),vec2(.17,.065),.03);c=mix(c,vec3(.22,.006,.008),smoothstep(aw,-aw,tl));if(tl<0.)r=.08;em+=vec3(1.,.05,.03)*smoothstep(.0,-.02,tl)*(step(.94,sd)*1.6+.02);c*=1.-.75*seam(y-by+.02,aw);}
+  if(bk>.5){float tl=rbx(vec2(z,y),vec2(.66,by-.2),vec2(.17,.065),.03);c=mix(c,vec3(.22,.006,.008),smoothstep(aw,-aw,tl));if(tl<0.)r=.08;em+=vec3(1.,.05,.03)*smoothstep(.0,-.02,tl)*(step(.94,sd)*1.6+step(.985,sd)*5.+.02);c*=1.-.75*seam(y-by+.02,aw);}
   if(max(fr,bk)>.5){float pl=rbx(vec2(vL.z,y),vec2(0.,.5+.06*bk),vec2(.26,.055),.01);if(pl<0.){float tx=step(.5,h21(floor(vec2(vL.z*52.,y*40.))+sd*77.))*step(abs(vL.z),.21)*step(abs(y-.5-.06*bk),.034);c=mix(vec3(.72,.73,.7),vec3(.03),tx);r=.5;}
    float bl=rbx(vec2(z,y),vec2(.8,by-.36),vec2(.05,.03),.02);em+=vec3(1.,.42,.04)*smoothstep(.02,-.01,bl)*step(.88,sd)*step(sd,.94)*step(.5,fract(uTime*.8+sd*50.))*6.;}
   if(nl.y>.6&&x<-.9){c*=1.-.8*seam(x+1.16-.1*z,aw);c*=1.-.6*seam(z-.68,aw)*step(F+.3,x);}
@@ -96,8 +96,8 @@ vec3 busIn(vec3 p,vec3 d){vec3 lo=vec3(-4.45,.74,-1.09),hi=vec3(4.45,2.56,1.09);
   else if(nl.y>.0&&x>roofB&&z<.7){glassy=1.;c=vec3(.01,.012,.013);c+=.02*step(.9,fract(y*30.));}
   else c*=1.-.5*seam(z-.66,aw);
   if(vKd>1.5&&vKd<2.5&&z<.3&&x>.0&&x<.02)c=c;
-  if(glassy>.5){r=.05;em+=vec3(1.,.8,.5)*.35*step(.96,sd);}
- }else if(part<2.5){float q=length(vL.xy),a=atan(vL.y,vL.x);float sp=smoothstep(.0,.25,abs(fract(a*5./6.2832)-.5)-.16);c=vec3(.014);r=.9;if(vP.y>.5&&q<.72){c=mix(vec3(.02),vec3(.34,.35,.35),q>.62?1.:q<.16?1.:sp);r=.35;}else if(vP.y>.5)c*=1.+.6*step(.5,fract(q*24.));}
+  if(glassy>.5){r=.05;em+=vec3(1.,.8,.5)*.35*step(.96,sd)*step(sd,.98);}
+ }else if(part<2.5){float q=length(vL.xy),a=atan(vL.y,vL.x)+floor(vT.w)*.0982;float sp=smoothstep(.0,.25,abs(fract(a*5./6.2832)-.5)-.16);c=vec3(.014);r=.9;if(vP.y>.5&&q<.72){c=mix(vec3(.02),vec3(.34,.35,.35),q>.62?1.:q<.16?1.:sp);r=.35;}else if(vP.y>.5)c*=1.+.6*step(.5,fract(q*24.));}
  else if(part<3.5){c=mix(paint,vec3(.012),step(.5,nl.x));if(nl.x>.5)r=.05;}
  else if(part<4.5){ // 트럭 운전석
   if(side){float g=smoothstep(aw,-aw,rbx(vec2(x,y),vec2(-1.62,1.45),vec2(.38,.25),.07));glassy=g;c=mix(c,vec3(.012,.016,.017),g);c*=1.-.8*min(seam(x+1.16,aw)+seam(x+2.06,aw)+seam(y-.62,aw)*step(x,-1.16)*step(-2.06,x),1.);float wd=length(vec2(x+1.86,y-.32));c=mix(c,vec3(.006),1.-smoothstep(.38,.38+aw,wd));}
@@ -127,17 +127,27 @@ function led() {
 }
 K.tLed = { value: led() };
 const PAINT = ["#d9dcda", "#cfd3d2", "#14171a", "#22262b", "#6d7377", "#8f9598", "#1f3557", "#7a1f1b", "#b9b3a3", "#eceeec", "#394a3f"];
-const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), A = new THREE.Vector3(), O = new THREE.Vector3(1, 1, 1), C = new THREE.Color();
+const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), A = new THREE.Vector3(), O = new THREE.Vector3(1, 1, 1), C = new THREE.Color(), E = new THREE.Euler();
 /** list: {x,z,rot,type,r}. rot 은 앞머리가 향하는 각(x축에서 -z쪽으로). far 를 켜면 먼 차는 가벼운 모형으로 바꿔 그리는 함수를 out.lod 에 담는다. */
+/** 몰고 떠나 제자리에 없는 차 */
+export const GONE = new Set();
+/** 직접 모는 차 한 대. set(x, z, rot, 바퀴 돈 정도, 등 상태) 로 움직인다. */
+export function oneCar(type, color, r = 0.5) {
+  const c = CARS[type], g = new THREE.BufferGeometry(); g.index = c.g.index; for (const k of Object.keys(c.g.attributes)) g.setAttribute(k, c.g.attributes[k]); C.set(color); const tint = new THREE.InstancedBufferAttribute(new Float32Array([C.r, C.g, C.b, r]), 4); g.setAttribute("iTint", tint); g.setAttribute("iKind", new THREE.InstancedBufferAttribute(new Float32Array([c.kind]), 1));
+  const m = new THREE.InstancedMesh(g, carMat, 1); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
+  m.set = (x, y, z, rot, spin = 0, lights = 0, roll = 0, pitch = 0) => { M.compose(A.set(x, y, z), Q.setFromEuler(E.set(roll, rot + Math.PI, pitch, "YXZ")), O).toArray(m.instanceMatrix.array, 0); m.instanceMatrix.needsUpdate = true; tint.array[3] = (((Math.floor(spin * 10.18) % 64) + 64) % 64) + [0.5, 0.95, 0.99][lights]; tint.needsUpdate = true; };
+  m.drop = () => { g.index = null; g.dispose(); m.dispose(); }; return m;
+}
+export const paintOf = q => q.color || (q.type === "truck" ? (q.r < 0.62 ? "#1d4f9a" : "#d9dcda") : q.type === "bus" ? "#1f6d58" : PAINT[Math.floor(((q.r * 131) % 1) * PAINT.length)]);
 export function parkCars(group, list, far = false) {
   const out = [], sets = [];
   for (const [t, c] of Object.entries(CARS)) {
     const a = list.filter(q => q.type === t); if (!a.length) continue; const n = a.length, tint = new Float32Array(n * 4), mat = new Float32Array(n * 16);
-    a.forEach((q, i) => { C.set(q.color || (t === "truck" ? (q.r < 0.62 ? "#1d4f9a" : "#d9dcda") : t === "bus" ? "#1f6d58" : PAINT[Math.floor(((q.r * 131) % 1) * PAINT.length)])); tint.set([C.r, C.g, C.b, q.r * 0.998], i * 4); M.compose(A.set(q.x, q.y || 0, q.z), Q.setFromAxisAngle(Y, q.rot + Math.PI), O).toArray(mat, i * 16); });
+    a.forEach((q, i) => { C.set(paintOf(q)); tint.set([C.r, C.g, C.b, q.r * 0.998], i * 4); M.compose(A.set(q.x, q.y || 0, q.z), Q.setFromAxisAngle(Y, q.rot + Math.PI), O).toArray(mat, i * 16); });
     const mesh = src => { const g = new THREE.BufferGeometry(); g.index = src.g.index; for (const k of Object.keys(src.g.attributes)) g.setAttribute(k, src.g.attributes[k]); g.setAttribute("iTint", new THREE.InstancedBufferAttribute(tint.slice(), 4)); g.setAttribute("iKind", new THREE.InstancedBufferAttribute(new Float32Array(n).fill(c.kind), 1)); const im = new THREE.InstancedMesh(g, carMat, n); im.userData.own = true; im.instanceMatrix.array.set(mat); im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); group.add(im); out.push(im); return im; };
     const hi = mesh(c); if (far) { const lo = mesh(FAR[t]); hi.count = 0; hi.visible = false; sets.push({ a, tint, mat, hi, lo, key: "" }); }
   }
   // (x, z) 는 group 안의 자리. 가까운 차가 바뀔 때만 다시 나눈다.
-  if (far) out.lod = (x, z, r = 34) => { for (const s of sets) { const on = s.a.map(q => (q.x - x) ** 2 + (q.z - z) ** 2 < r * r), key = on.map(v => (v ? 1 : 0)).join(""); if (key === s.key) continue; s.key = key; let h = 0, l = 0; on.forEach((v, i) => { const m = v ? s.hi : s.lo, k = v ? h++ : l++; m.instanceMatrix.array.set(s.mat.subarray(i * 16, i * 16 + 16), k * 16); m.geometry.attributes.iTint.array.set(s.tint.subarray(i * 4, i * 4 + 4), k * 4); }); for (const [m, n] of [[s.hi, h], [s.lo, l]]) { m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = m.geometry.attributes.iTint.needsUpdate = true; } } };
+  if (far) out.lod = (x, z, r = 34) => { for (const s of sets) { const on = s.a.map(q => (q.id && GONE.has(q.id) ? null : (q.x - x) ** 2 + (q.z - z) ** 2 < r * r)), key = on.map(v => (v == null ? 2 : v ? 1 : 0)).join(""); if (key === s.key) continue; s.key = key; let h = 0, l = 0; on.forEach((v, i) => { if (v == null) return; const m = v ? s.hi : s.lo, k = v ? h++ : l++; m.instanceMatrix.array.set(s.mat.subarray(i * 16, i * 16 + 16), k * 16); m.geometry.attributes.iTint.array.set(s.tint.subarray(i * 4, i * 4 + 4), k * 4); }); for (const [m, n] of [[s.hi, h], [s.lo, l]]) { m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = m.geometry.attributes.iTint.needsUpdate = true; } } };
   return out;
 }
