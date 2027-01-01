@@ -8,7 +8,8 @@ import { World, TYPE_NAME } from "./world.js";
 import { U } from "./materials.js";
 import { makeSky, setSky, clock } from "./sky.js";
 import { makeInterior, decorate } from "./interior.js";
-import { Phenomena, personMesh, catMesh, warmPeople } from "./phenomena.js";
+import { Phenomena, catMesh, warmPeople } from "./phenomena.js";
+import { Folk, folk, onFolk } from "./folk.js";
 import { pictureOf, hasThing, thing, THINGS } from "./kit/things.js";
 import { ITEMS, lootTable } from "./items.js";
 import { PLACES, PHENOMENA, dayPlan, PHONE_LINES, NPCS, VEND, FINALE, BUNG } from "./story.js";
@@ -89,10 +90,12 @@ function resize() {
 addEventListener("resize", resize);
 onOpts((o, k) => { sound.set(o); if (!k || k === "gfx") { stage.grade(o.gfx); resize(); } });
 
-const say = async (lines, who = "") => { for (const l of lines) await ui.say(l, who); ui.say(""); };
+/** 지금 마주 보고 이야기하는 사람 */
+let facing = null; const speaker = who => Folk.of([npc?.mesh, tale.actor?.mesh, phen.cart.man], who);
+const say = async (lines, who = "") => { const m = speaker(who); if (m && mode !== "busy") facing = m; for (const l of lines) { m?.talk(l); await ui.say(l, who); } m?.talk(""); facing = null; ui.say(""); };
 /** 걸음을 멈추지 않는 말: 라디오, 테이프, 옆자리 사람 */
 let airing = 0;
-async function radio(lines, who, quiet) { const me1 = ++airing; if (!quiet) sound.static(true); for (const l of lines) { while (talk || panel || mode === "busy") { await wait(250); if (me1 !== airing) return; } await ui.say(l, who); if (me1 !== airing) return; } ui.say(""); if (!quiet) sound.static(false); }
+async function radio(lines, who, quiet) { const me1 = ++airing; if (!quiet) sound.static(true); for (const l of lines) { while (talk || panel || mode === "busy") { await wait(250); if (me1 !== airing) return; } if (tale.rider) speaker(who)?.talk(l); await ui.say(l, who); if (me1 !== airing) return; } ui.say(""); if (!quiet) sound.static(false); }
 const tip = (id, text) => { if (S.tips[id]) return; S.tips[id] = 1; ui.toast(text, 6500); };
 
 async function waitWorld(ms = 25000) {
@@ -708,7 +711,7 @@ function people(dt, t) {
     for (const c of world.cellsNear(me.x, me.z, 150)) for (const a of c.act) if (a.kind === "stop") spots.push(a);
     const s = spots.map(a => ({ a, d: Math.hypot(a.x - me.x, a.z - me.z) })).filter(q => q.d > 45 && q.d < 190).sort((a, b) => a.d - b.d)[0];
     const r = s ? { x: s.a.x + s.a.nx * 0.95 + s.a.ux * 0.9, z: s.a.z + s.a.nz * 0.95 + s.a.uz * 0.9 } : world.roadPoint(me.x, me.z, 60, 150, 0.4);
-    if (r) { const def = NPCS[S.npc % NPCS.length]; const mesh = personMesh(def.who); mesh.position.set(r.x, 0.05, r.z); scene.add(mesh); npc = { def, mesh, done: false }; }
+    if (r) { const def = NPCS[S.npc % NPCS.length]; const mesh = folk(def.who); mesh.position.set(r.x, 0.05, r.z); scene.add(mesh); npc = { def, mesh, done: false }; }
   }
   if (npc) {
     const p = npc.mesh.position, d = Math.hypot(p.x - me.x, p.z - me.z);
@@ -776,7 +779,8 @@ function step(dt, real) {
     digStep(dt); if (!digging) ui.prompt(target && !shooting && !talk ? `<kbd>E</kbd> ${label(target)}` : "");
   }
 
-  const fov = shooting ? 40 : driving ? 64 + Math.min(8, Math.abs(car.v) * 0.3) : me.bike ? 70 : 62 + body.run * 4;
+  if (facing && !driving) { const p = facing.eyes(), dx = p.x - me.x, dz = p.z - me.z, k = Math.min(1, dt * 3.2); let a = Math.atan2(-dx, -dz) - me.yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); me.yaw += a * k; me.pitch += (Math.atan2(p.y - 0.06 - me.eye, Math.hypot(dx, dz)) - me.pitch) * k; }
+  const fov = shooting ? 40 : facing && !driving ? 42 : driving ? 64 + Math.min(8, Math.abs(car.v) * 0.3) : me.bike ? 70 : 62 + body.run * 4;
   if (Math.abs(cam.fov - fov) > 0.1) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 8); cam.updateProjectionMatrix(); }
   const eye = (me.bike ? 1.75 : me.eye) + (room?.wet ? -0.1 : 0);
   if (driving) car.view(cam, dt, T, { clock: S ? clock(S.hour) : "", night: U.uNight.value > 0.4, goal: navTo, street: ui.street });
@@ -786,7 +790,7 @@ function step(dt, real) {
   }
   turn = clamp((me.yaw - yaw0) / Math.max(dt, 0.004), -2, 2); yaw0 = me.yaw;
   if (shift) { shift.t += dt / 0.55; if (shift.t >= 1) shift = null; else { const k = shift.t * shift.t * (3 - 2 * shift.t); cam.position.lerpVectors(shift.p, cam.position, k); cam.quaternion.copy(shift.q.clone().slerp(cam.quaternion, k)); } }
-  if (S) hand(dt); document.body.classList.toggle("driving", driving);
+  Folk.tick(dt, cam, mode === "street"); if (S) hand(dt); document.body.classList.toggle("driving", driving);
   U.uPlayer.value.set(me.x, 0, me.z);
   ground.position.set(me.x, -0.06, me.z);
   draw();
@@ -797,7 +801,7 @@ const P3 = new THREE.Vector3();
 function hand(dt) {
   const v = Math.hypot(me.vx, me.vz), on = (mode === "street" || mode === "room") && !shooting && !cam.userData.bare; if (body.g.parent !== view) view.add(body.g); tw += ((me.bike ? turn * 0.12 : 0) - tw) * Math.min(1, dt * 6);
   body.update(dt, T, { v, run: held("ShiftLeft", "ShiftRight"), bob: me.bob, mode: driving ? "drive" : me.bike ? "bike" : "walk", turn: tw, cam, land: () => sound.foot(mode === "room" ? "tile" : wet) }); body.g.visible = on && !driving; if (body.low > 0.02 && (driving || me.bike)) body.crouch = false;
-  body.puff(scene, dt, T, { on: mode === "street" && !driving && !shooting && (S.hour < 9 || S.hour > 18.5), cam, v });
+  body.puff(scene, dt, T, { on: mode === "street" && !driving && !shooting && !facing && (S.hour < 9 || S.hour > 18.5), cam, v });
   if (!(driving ? car.beam() : body.beam(cam, body.light && mode !== "busy"))) K.uBeamK.value.x = 0;
   if ((navT -= dt) < 0) { navT = 0.3; const g = mode === "street" ? tale.goal() : null; navTo = g && !g.none ? g : null; }
   if (!navTo || mode !== "street" || shooting || panel || talk) ui.mark(null); else { const d = Math.hypot(navTo.x - me.x, navTo.z - me.z); if (d < 5) ui.mark(null); else { P3.set(navTo.x, Math.min(9, 1.9 + d * 0.016), navTo.z); cam.updateMatrixWorld(); P3.project(cam); let x = P3.x, y = P3.y, edge = false; if (P3.z > 1) { x = -x; y = -1; const k = Math.max(Math.abs(x), 0.001); x = (x / k) * Math.max(Math.abs(x), 0.93); } if (Math.abs(x) > 0.93 || y < -0.8 || y > 0.86) { edge = true; x = clamp(x, -0.93, 0.93); y = clamp(y, -0.2, 0.5); } ui.mark({ x: x / 2 + 0.5, y: 0.5 - y / 2, d, edge }); } }
@@ -827,6 +831,7 @@ async function boot() {
   ui.load(0);
   const p = PLACES[0]; world.setRegion(p.lat, p.lon); world.loadTile(Math.floor(world.ox), Math.floor(world.oy)); setSky(5.1, 0); stage.env.update(scene, 5.1); stage.early(scene, cam, CITYMATS);
   await Promise.all([stage.load(v => ui.load(v * 0.3)), document.fonts?.load('700 20px "Gothic A1"', "가").catch(() => {})]);
+  phen.folk = folk; onFolk(async (o, d) => { renderer.initTexture(d.hard.map); await renderer.compileAsync(o, cam, scene); });
   body.load(); warmPeople(); const saved0 = load(); if (saved0?.fin != null) readyCrowd();
   await Promise.race([waitWorld(12000), wait(12000)]); const bar = setInterval(() => ui.load(0.35 + stage.built * 0.6), 120);
   const r = world.startPoint(0, 0); if (r) { me.x = r.x; me.z = r.z; titleYaw = r.yaw; phen.anchor = {}; }

@@ -39,6 +39,8 @@ npm run build    # dist/ 를 정적 호스팅에 그대로 올리면 된다
 - `src/materials.js`: 하늘과 구름, 해와 달.
 - `src/interior.js`, `src/kit/ondol.js`: 건물 안. 편의점, 마트, 백화점, 찜질방, 한옥 등.
 - `src/phenomena.js`, `src/wonder.js`, `src/story.js`: 이상한 일, 재난문자, 일정.
+- `src/folk.js`, `src/kit/doll.js`, `src/kit/who.js`: 거리에서 만나는 사람. 눈 깜빡임, 시선, 말할 때의 입, 머리카락.
+- `tools/folk/`, `folk.html`: 그 사람들을 짓는 도구. `node tools/folk/build.cjs <원본 VRM 폴더>`. 빌드에는 들어가지 않는다.
 - `dev.html`: 만들 때 재질과 모형을 보는 화면. 빌드에는 들어가지 않는다.
 
 ## 출처
@@ -46,6 +48,9 @@ npm run build    # dist/ 를 정적 호스팅에 그대로 올리면 된다
 - 열여섯 동네의 가게 이름: 소상공인시장진흥공단 [상가(상권)정보](https://www.data.go.kr/data/15083033/fileData.do) 2026년 9월 자료(이용허락범위 제한 없음)에서 길에 간판을 거는 업종만 골라 썼다.
 - 지도: © [OpenStreetMap 기여자](https://www.openstreetmap.org/copyright), 타일은 [OpenFreeMap](https://openfreemap.org), 장소 검색은 [Nominatim](https://nominatim.org). 찾기를 누르거나 지도에서 곳을 고를 때만 한 번 묻는다.
 - 재질과 일부 모형: [Poly Haven](https://polyhaven.com) (CC0)
+- 거리에서 만나는 열두 사람(`public/kit/folk`): VRoid Studio 기본 모델을 바탕으로 얼굴, 머리, 옷을 고쳐 만들었다.
+  - AvatarSample A, B, C (pixiv): [VRoid 기본 모델 이용 조건](https://vroid.pixiv.help/hc/en-us/articles/4402394424089)을 따른다. CC0 이 아니므로 이 폴더의 모델을 떼어 쓸 때는 그 조건을 확인해야 한다.
+  - Base Female, Base Male, HairSample Female, HairSample Male (VRoid): CC0
 - 글꼴: Google Fonts (Gothic A1 외)
 
 `public/local/*.json` 의 건물 자료는 OpenStreetMap 에서 뽑은 것이라 [ODbL](https://opendatacommons.org/licenses/odbl/) 을 따른다.

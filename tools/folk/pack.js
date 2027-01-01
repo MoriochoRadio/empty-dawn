@@ -1,0 +1,29 @@
+/* 지은 인물을 그림 한 장과 점 묶음으로 싼다. 읽는 쪽은 src/kit/doll.js */
+import { fuse } from "./doll.js";
+/** 그림마다 차지할 크기 [가로, 세로] */
+const room = p => { const c = p.mat.c, n = p.name; if (p.mat.room) return p.mat.room; if (c.width <= 32) return [16, 16]; if (/HAIR/.test(n)) return [256, 512]; if (/Face_00/.test(n)) return [704, 704]; if (/Body/.test(n)) return [448, 448]; if (/Tops/.test(n)) return [800, 800]; if (/Bottoms/.test(n)) return [448, 448]; if (/EyeIris|EyeWhite/.test(n)) return [384, 192]; if (/Eyeline|Eyelash|Brow/.test(n)) return [512, 128]; if (/Mouth/.test(n)) return [256, 256]; if (/EYE|Shoes|Tie/.test(n)) return [256, 128 * (1 + !/EYE/.test(n))]; return [Math.min(512, c.width), Math.min(512, c.height)]; };
+export function pack(D, S = 2048) {
+  // 그림 배치
+  const seen = new Map(), L = []; for (const p of D.parts) { if (!p.mat.c) continue; let e = seen.get(p.mat.c); if (!e) { const [w, h] = room(p); seen.set(p.mat.c, (e = { c: p.mat.c, w, h, u: 1, v: 1 })); L.push(e); } for (let i = 0; i < p.uv.length; i += 2) { e.u = Math.max(e.u, p.uv[i] > 1.02 ? 2 : 1); } } for (const e of L) e.W = e.w * e.u;
+  L.sort((a, b) => b.h - a.h || b.W - a.W); let H = 0; const G = 4, C = document.createElement("canvas"); C.width = S; const shelf = []; for (const e of L) { let s = shelf.find(s => s.h >= e.h && s.x + e.W + G <= S && s.h <= e.h * 2); if (!s) { s = { y: H, h: e.h, x: 0 }; H += e.h + G; shelf.push(s); } e.x = s.x; e.y = s.y; s.x += e.W + G; }
+  C.height = Math.ceil(H / 64) * 64; const g = C.getContext("2d"); g.imageSmoothingQuality = "high"; for (const e of L) { g.save(); g.beginPath(); g.rect(e.x, e.y, e.W, e.h); g.clip(); for (let k = 0; k < e.u; k++) g.drawImage(e.c, e.x + k * e.w, e.y, e.w, e.h); g.restore(); }
+  for (const p of D.parts) { const e = seen.get(p.mat.c); for (let i = 0; i < p.uv.length; i += 2) { const u = e.u > 1 ? Math.min(Math.max(p.uv[i], 0), 2) : Math.min(1, Math.max(0, p.uv[i])), v = Math.min(1, Math.max(0, p.uv[i + 1])), q = 0.5; p.uv[i] = (e.x + q + u * (e.w - (e.u > 1 ? 0 : 1)) - (e.u > 1 ? q : 0)) / S; p.uv[i + 1] = (e.y + q + v * (e.h - 1)) / C.height; } }
+  // 묶기: 표정이 있는 얼굴, 비치는 얼굴 조각, 나머지
+  const isF = p => Object.keys(p.morph).length > 0, order = p => [/EyeWhite/, /Iris/, /Eyeline/, /Eyelash/, /Highlight/, /EyeExtra/, /Brow/].findIndex(r => r.test(p.name)), F = D.parts.filter(p => isF(p) && !p.mat.blend), T = D.parts.filter(p => isF(p) && p.mat.blend).sort((a, b) => order(a) - order(b)), R = D.parts.filter(p => !isF(p));
+  const sets = [["face", F], ["soft", T], ["body", R]].filter(s => s[1].length).map(([n, l]) => fuse(l, n));
+  // 쓰는 뼈만
+  const use = new Set(); for (const s of sets) s.si.forEach((b, i) => s.sw[i] > 0 && use.add(b)); const byName = new Map(D.bones.map((b, i) => [b.name, i])); for (const n of ["C_Hips", "C_Spine", "C_Chest", "C_UpperChest", "C_Neck", "C_Head", ...["L", "R"].flatMap(s => ["Shoulder", "UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot"].map(q => `${s}_${q}`))]) use.add(byName.get(`J_Bip_${n}`)); for (const i of [...use]) { let u = D.bones[i]; while (u.up) { const k = byName.get(u.up); use.add(k); u = D.bones[k]; } }
+  const ord = []; const put = i => { if (ord.includes(i)) return; const u = D.bones[i].up; if (u) put(byName.get(u)); ord.push(i); }; [...use].sort((a, b) => a - b).forEach(put); const to = new Map(ord.map((b, i) => [b, i]));
+  // 머리카락 끝: 마지막 뼈 아래로 얼마나 뻗는지
+  const tail = {}; for (const i of ord) { const b = D.bones[i]; if (!/Hair/.test(b.name) || ord.some(k => D.bones[k].up === b.name)) continue; let m = 0, t = null; for (const s of sets) for (let k = 0; k < s.si.length; k++) if (s.si[k] === i && s.sw[k] > 0.5) { const v = k >> 2, d = [0, 1, 2].map(a => s.pos[v * 3 + a] - b.p[a]), l = Math.hypot(...d); if (l > m) { m = l; t = d; } } if (t) tail[to.get(i)] = t.map(v => +v.toFixed(4)); }
+  const bins = [], meta = { v: 1, bones: ord.map(i => [D.bones[i].name.replace(/HairJoint-([0-9a-f]{6}).*/, "Hair_$1"), D.bones[i].up ? to.get(byName.get(D.bones[i].up)) : -1, D.bones[i].p.map(v => +v.toFixed(5))]), tail, sets: [] }; let off = 0; const push = a => { const o = off; bins.push(new Uint8Array(a.buffer, a.byteOffset, a.byteLength)); off += a.byteLength; if (off % 4) { bins.push(new Uint8Array(4 - (off % 4))); off += 4 - (off % 4); } return o; };
+  const Q = 2.4;
+  for (const s of sets) { const n = s.pos.length / 3, m = { n: s.name, count: n, ni: s.idx.length }; m.pos = push(Int16Array.from(s.pos, v => Math.round((v / Q) * 32767))); m.nor = push(Int8Array.from(s.nor, v => Math.round(Math.max(-1, Math.min(1, v)) * 127))); m.uv = push(Uint16Array.from(s.uv, v => Math.round(v * 65535))); m.si = push(Uint8Array.from(s.si, (b, i) => (s.sw[i] > 0 ? to.get(b) : 0))); m.sw = push(Uint8Array.from(s.sw, v => Math.round(v * 255))); m.big = n > 65535; m.idx = push(m.big ? s.idx : Uint16Array.from(s.idx)); m.morph = {}; for (const k in s.morph) m.morph[k] = push(Int16Array.from(s.morph[k], v => Math.round((v / 0.1) * 32767))); meta.sets.push(m); }
+  const out = new Uint8Array(off); let q = 0; for (const b of bins) { out.set(b, q); q += b.length; }
+  return { meta, bin: out, atlas: C, tris: sets.reduce((a, s) => a + s.idx.length / 3, 0) };
+}
+/** 파일 하나로: 머리말 길이 4바이트 + 머리말 + 점 묶음, 통째로 gzip */
+export async function file({ meta, bin, atlas }, q = 0.86) {
+  const h = new TextEncoder().encode(JSON.stringify(meta).padEnd(Math.ceil((JSON.stringify(meta).length + 4) / 4) * 4)), n = h.length, all = new Uint8Array(4 + n + bin.length); new DataView(all.buffer).setUint32(0, n, true); all.set(h, 4); all.set(bin, 4 + n);
+  const gz = new Uint8Array(await new Response(new Blob([all]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer()), im = new Uint8Array(await (await new Promise(r => atlas.toBlob(r, "image/webp", q))).arrayBuffer()); return { gz, im };
+}

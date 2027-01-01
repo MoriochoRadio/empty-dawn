@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { personMesh } from "./phenomena.js";
+import { folk } from "./folk.js";
 import { thing } from "./kit/things.js";
 import { PLACES } from "./story.js";
 import { hash } from "./util.js";
@@ -110,7 +110,7 @@ export class Tale {
     if (st) {
       if (st.go) { const p = PLACES.find(q => q.id === st.go), a = w.fromLonLat(p.lon, p.lat); if (Math.hypot(a.x - me.x, a.z - me.z) < 2600) return this.next(); }
       if (st.car && driving) return this.next();
-      const who = st.talk || (st.ride && !this.q.ride && st.ride) || (st.photo?.who && { who: st.photo.who, at: st.photo.at }); if (who) { const p = this.spot(who, "curb"), near = Math.hypot(p.x - me.x, p.z - me.z) < 170; if (!p.loose && near && this.open(who)) { if (!this.actor) { const mesh = personMesh(who.who); mesh.position.set(p.x, 0.05, p.z); mesh.rotation.y = p.yaw; this.g.scene.add(mesh); this.actor = { mesh, who: who.who }; } } else if (this.actor && !near) this.drop(); }
+      const who = st.talk || (st.ride && !this.q.ride && st.ride) || (st.photo?.who && { who: st.photo.who, at: st.photo.at }); if (who) { const p = this.spot(who, "curb"), near = Math.hypot(p.x - me.x, p.z - me.z) < 170; if (!p.loose && near && this.open(who)) { if (!this.actor) { const mesh = folk(who.who); mesh.position.set(p.x, 0.05, p.z); mesh.rotation.y = p.yaw; this.g.scene.add(mesh); this.actor = { mesh, who: who.who }; } } else if (this.actor && !near) this.drop(); }
       if (st.ride && this.q.ride && car && driving) { const d = Math.hypot(at.x - me.x, at.z - me.z); if (!this.rider) this.seat(); if (d < 26 && Math.abs(car.v) < 0.8) this.arrive(st.ride); }
     }
     const q = this.q.side; if (q) { const D = SIDE[q.who], p = q.at[q.n]; if (q.who === "경비원" && p) { const a = w.fromLonLat(...p); if (Math.hypot(a.x - me.x, a.z - me.z) < 5) this.tick(); } void D; }
@@ -131,7 +131,7 @@ export class Tale {
     if (st.ride) { const c = this.g.car(), m = this.actor.mesh.position; await this.g.say(st.ride.lines, who); if (!c) return this.g.toast("태울 차가 없다. 열쇠가 꽂힌 차를 찾아 몰고 오자."); if (Math.hypot(c.x - m.x, c.z - m.z) > 16) return this.g.toast("차를 더 가까이 대야 할 것 같다."); this.q.ride = 1; this.seat(); this.g.sound.carDoor(); this.g.toast("할머니가 옆자리에 탔다. 운전석에 앉으세요."); this.t = 0; return this.g.save(); }
     const o = st.talk; await this.g.say(o.lines, who); if (o.takes) { this.g.take(o.takes); this.g.body.play("give", o.takes); } if (o.gives) { this.g.body.play("take", o.gives); this.g.give(o.gives, true); } if (o.end) { await this.g.ending(this.actor.mesh); return this.next(); } if (o.tape) { this.g.body.play("take", "tape"); this.g.give("tape", true); this.tape(o.tape); } this.next();
   }
-  seat() { const c = this.g.car(); if (!c) return; const m = this.actor?.mesh || personMesh(this.step.ride.who); m.parent?.remove(m); m.scale.y = 1; this.actor = { mesh: m, who: this.step.ride.who }; this.rider = m; c.rider = m; if (c.cab) c.seat(m); if (!this.q.said) { this.q.said = 1; setTimeout(() => this.q.ride && this.g.radio(this.step.ride.road, "할머니", true), 9000); } }
+  seat() { const c = this.g.car(); if (!c) return; const m = this.actor?.mesh || folk(this.step.ride.who); m.parent?.remove(m); m.sit(); m.scale.y = 1; this.actor = { mesh: m, who: this.step.ride.who }; this.rider = m; c.rider = m; if (c.cab) c.seat(m); if (!this.q.said) { this.q.said = 1; setTimeout(() => this.q.ride && this.g.radio(this.step.ride.road, "할머니", true), 9000); } }
   async arrive(r) { const c = this.g.car(); this.q.ride = 2; this.t = 99; c.rider = null; const m = this.rider; await this.g.say(r.lines2, r.who); m?.parent?.remove(m); this.g.sound.carDoor(); this.g.give("tape", true); this.q.said = 0; this.tape(r.tape); this.next(); }
   /** 방에 들어갔을 때: 찾을 물건을 눈에 띄는 자리에 놓는다. */
   room(R) {

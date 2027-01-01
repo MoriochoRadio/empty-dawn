@@ -212,7 +212,7 @@ export class Phenomena {
     this.win.update(t, dt, !!A.window, this.world, p);
     this.ball.update(t, dt, this.world, p); this.stones.update(dt, this.world, p);
     this.flies.update(t, dt, night > 0.55 && !A.snow && !A.rain && !A.tide && !A.all, this.world, p);
-    this.cart.update(night > 0.45 && !A.all, night > 0.45 ? this.place("cart", p, 26, 120, 0.3) : null, this.world, personMesh); if (!(night > 0.45)) delete this.anchor.cart;
+    this.cart.update(night > 0.45 && !A.all, night > 0.45 ? this.place("cart", p, 26, 120, 0.3) : null, this.world, this.folk); if (!(night > 0.45)) delete this.anchor.cart;
     if (A.all && !this.crowd.o.children.length) this.crowd.fill(this.world, p); if (!A.all) this.crowd.o.clear();
     this.crowd.update(t, !!A.all, this.whale.position); U.uAll.value += ((A.all ? 1 : 0) - U.uAll.value) * Math.min(1, dt * 0.8);
   }
