@@ -3,7 +3,6 @@ import { Builder, hash, pointInPoly } from "./util.js";
 import { Steps } from "./kit/steps.js";
 import { U, glowMat } from "./materials.js";
 import { solidMat } from "./kit/core.js";
-import { person, warm } from "./kit/people.js";
 import { mat, put, F } from "./kit/board.js";
 import { thing } from "./kit/things.js";
 import { harubang } from "./kit/city.js";
@@ -223,30 +222,19 @@ export class Cart {
 const hexc = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
 
 /* ---------- 모두가 올려다본 새벽 ---------- */
-const CAST = [
-  { coat: "#8a93a6", pants: "#8a93a6", hair: "#1b1613", long: 0.74, hood: false, arms: "down", look: 0.62, shoe: "#b8a58a" }, // 잠옷
-  { coat: "#2c3138", pants: "#23262a", hair: "#15120f", long: 0.86, hood: false, arms: "pocket", look: 0.55, zip: "#8f969a" },
-  { coat: "#b9a37c", pants: "#3b3f45", hair: "#2b1f18", style: "long", long: 0.66, hood: false, arms: "chest", look: 0.6, thin: 0.92, scarf: "#8c3b30" },
-  { coat: "#40554a", pants: "#2c2f33", hair: "#a7a29a", perm: true, long: 0.84, hood: false, arms: "chest", look: 0.5, small: 0.93, stoop: 0.18, old: true, scarf: "#cdb98f" },
-  { coat: "#31486b", pants: "#2a2d31", hair: "#17130f", long: 0.8, hood: true, puffy: true, arms: "shade", look: 0.55, bag: "#1f2225" },
-  { coat: "#c7c3b8", pants: "#5a5f66", hair: "#241b15", style: "bob", long: 0.72, hood: true, arms: "phone", look: 0.42, thin: 0.93 },
-  { coat: "#b04a34", pants: "#394150", hair: "#17130f", small: 0.66, long: 0.62, hood: true, arms: "wave", look: 0.62, skin: "#c49a7c" },
-  { coat: "#5e4a5c", pants: "#2f3034", hair: "#1c1714", long: 0.9, hood: false, arms: "down", look: 0.58, band: [[1.1, 0.03, "#d6cfbd"]] },
-];
-export const warmCrowd = () => warm(CAST);
 export const CROWD_LINES = ["쉿. 지금 지나가요.", "저기, 배에 불 켜진 데 보여요? 저 집이에요.", "꿈에서도 이 자리에 서 있었어요.", "다들 어디 있었냐고요? 위에요.", "오래 걸렸죠. 불 켜 둬서 찾아왔어요.", "사진 찍어 줘서 고마워요. 덕분에 기억났어요.", "출근 전까지만 보고 가려고요.", "저것도 집에 가는 거래요."];
 export class Crowd {
   constructor() { this.o = new THREE.Group(); this.o.visible = false; }
   fill(world, p) {
-    this.o.clear(); const put1 = (x, z, i) => { const m = new THREE.Mesh(person(CAST[i % CAST.length]), solidMat); m.castShadow = m.receiveShadow = true; m.position.set(x, 0.05, z); m.scale.setScalar(0.95 + hash("ch", i) * 0.1); m.userData = { k: hash("ck", i), line: CROWD_LINES[i % CROWD_LINES.length] }; this.o.add(m); };
-    // 바라보는 쪽에 더 많이, 가까울수록 촘촘하게 선다. 둘이 붙어 선 사람도 있다.
+    this.o.clear(); // 바라보는 쪽에 더 많이, 가까울수록 촘촘하게 선다. 둘이 붙어 선 사람도 있다.
     let n = 0; const used = [], fa = Math.atan2(p.fx, p.fz); for (let i = 0; i < 900 && n < 52; i++) {
       const wide = hash("cw", i), a = fa + (wide < 0.68 ? (hash("co", i) - 0.5) * 1.5 : hash("co", i) * 6.283), d = 4.2 + 46 * hash("cp", i) ** 1.25, x = p.x + Math.sin(a) * d, z = p.z + Math.cos(a) * d; if (used.some(q => Math.hypot(q[0] - x, q[1] - z) < 1.15) || !world.free(x, z, 0.55) || world.onWater(x, z) || world.clear(p.x, p.z, Math.sin(a), Math.cos(a), d) < d - 3) continue;
-      used.push([x, z]); put1(x, z, n++); if (hash("cc", i) < 0.35) { const e = hash("ca", i) * 6.28, x2 = x + Math.cos(e) * 0.72, z2 = z + Math.sin(e) * 0.72; if (world.free(x2, z2, 0.4) && Math.hypot(x2 - p.x, z2 - p.z) > 2.4) { used.push([x2, z2]); put1(x2, z2, n++ + 3); } }
+      used.push([x, z]); n++; if (hash("cc", i) < 0.35) { const e = hash("ca", i) * 6.28, x2 = x + Math.cos(e) * 0.72, z2 = z + Math.sin(e) * 0.72; if (world.free(x2, z2, 0.4) && Math.hypot(x2 - p.x, z2 - p.z) > 2.4) { used.push([x2, z2]); n++; } }
     }
+    used.sort((a, b) => Math.hypot(a[0] - p.x, a[1] - p.z) - Math.hypot(b[0] - p.x, b[1] - p.z)).forEach(([x, z], i) => { const k = hash("ck", i), m = this.make(i, k); m.position.set(x, 0.05, z); m.userData = { k, line: CROWD_LINES[i % CROWD_LINES.length] }; this.o.add(m); });
     return n;
   }
-  update(t, on, whale) { this.o.visible = on; if (!on) return; for (const m of this.o.children) { const u = m.userData, w = Math.atan2(whale.x - m.position.x, whale.z - m.position.z) + (u.k - 0.5) * 0.5; if (u.w == null) u.w = w; let d = w - u.w; d = Math.atan2(Math.sin(d), Math.cos(d)); u.w += d * 0.006; m.rotation.set(0, u.w, Math.sin(t * 0.5 + u.k * 9) * 0.008); m.scale.y = m.scale.x * (1 + Math.sin(t * 1.3 + u.k * 20) * 0.004); } }
+  update(t, on, whale, p) { this.o.visible = on; if (!on) return; let fresh = 0; for (const m of this.o.children) { const u = m.userData, w = Math.atan2(whale.x - m.position.x, whale.z - m.position.z) + (u.k - 0.5) * 0.5, me = Math.atan2(p.x - m.position.x, p.z - m.position.z); if (u.w == null) u.w = w; let d = (m.until > 0 ? me : w) - u.w; d = Math.atan2(Math.sin(d), Math.cos(d)); u.w += d * (m.until > 0 ? 0.05 : 0.006); m.gaze = whale; m.rotation.set(0, u.w, m.doll ? 0 : Math.sin(t * 0.5 + u.k * 9) * 0.008); if (fresh < 1 || m.doll) fresh += m.near(Math.hypot(p.x - m.position.x, p.z - m.position.z)) ? 1 : 0; } }
   near(x, z) { let b = null, bd = 2.4; if (this.o.visible) for (const m of this.o.children) { const d = Math.hypot(m.position.x - x, m.position.z - z); if (d < bd) { bd = d; b = m; } } return b; }
   /** 서 있는 사람을 뚫고 지나가지 않게 한다. */
   push(p) { if (this.o.visible) for (const m of this.o.children) { const dx = p.x - m.position.x, dz = p.z - m.position.z, d = Math.hypot(dx, dz); if (d < 0.6 && d > 1e-3) { p.x += (dx / d) * (0.6 - d); p.z += (dz / d) * (0.6 - d); } } }

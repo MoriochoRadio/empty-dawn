@@ -9,11 +9,10 @@ import { U } from "./materials.js";
 import { makeSky, setSky, clock } from "./sky.js";
 import { makeInterior, decorate } from "./interior.js";
 import { Phenomena, catMesh, warmPeople } from "./phenomena.js";
-import { Folk, folk, onFolk } from "./folk.js";
+import { Folk, Stand, folk, onFolk, warmTown } from "./folk.js";
 import { pictureOf, hasThing, thing, THINGS } from "./kit/things.js";
 import { ITEMS, lootTable } from "./items.js";
 import { PLACES, PHENOMENA, dayPlan, PHONE_LINES, NPCS, VEND, FINALE, BUNG } from "./story.js";
-import { warmCrowd } from "./wonder.js";
 import { Sound } from "./audio.js";
 import { clamp, hash, rng, lerp } from "./util.js";
 import { buildUI } from "./ui.js";
@@ -92,7 +91,7 @@ onOpts((o, k) => { sound.set(o); if (!k || k === "gfx") { stage.grade(o.gfx); re
 
 /** 지금 마주 보고 이야기하는 사람 */
 let facing = null; const speaker = who => Folk.of([npc?.mesh, tale.actor?.mesh, phen.cart.man], who);
-const say = async (lines, who = "") => { const m = speaker(who); if (m && mode !== "busy") facing = m; for (const l of lines) { m?.talk(l); await ui.say(l, who); } m?.talk(""); facing = null; ui.say(""); };
+const say = async (lines, who = "", to) => { const m = to || speaker(who); if (m && mode !== "busy") facing = m; for (const l of lines) { m?.talk(l); await ui.say(l, who); } m?.talk(""); facing = null; ui.say(""); };
 /** 걸음을 멈추지 않는 말: 라디오, 테이프, 옆자리 사람 */
 let airing = 0;
 async function radio(lines, who, quiet) { const me1 = ++airing; if (!quiet) sound.static(true); for (const l of lines) { while (talk || panel || mode === "busy") { await wait(250); if (me1 !== airing) return; } if (tale.rider) speaker(who)?.talk(l); await ui.say(l, who); if (me1 !== airing) return; } ui.say(""); if (!quiet) sound.static(false); }
@@ -226,7 +225,7 @@ function planNow() {
 /* ---------- 마지막 새벽 ---------- */
 let blinking = false, finT = 0, crowdOk = null;
 /** 모인 사람들은 뒤에서 미리 빚어 둔다. 다 되기 전에는 나타나지 않는다. */
-const readyCrowd = () => (crowdOk ||= warmCrowd().then(() => (crowdOk = true)));
+const readyCrowd = () => (crowdOk ||= warmTown().then(() => (crowdOk = true)));
 /** 나머지를 모두 찍었으면 다음 새벽을 예약한다. */
 function checkFinale() {
   if (S.end || S.fin != null || Object.keys(PHENOMENA).some(k => k !== "all" && !S.found[k])) return;
@@ -404,7 +403,7 @@ async function interact() {
       talk = null;
       return;
     }
-    case "one": { talk = true; await say([a.m.userData.line]); talk = null; return; }
+    case "one": { talk = true; await say([a.m.userData.line], "", a.m); talk = null; return; }
     case "cat": {
       sound.pluck(1568, sound.ctx?.currentTime || 0, 0.05);
       if (S.cat === 2) { S.rest = Math.min(100, S.rest + 3); return ui.toast("골골거린다."); }
@@ -831,7 +830,7 @@ async function boot() {
   ui.load(0);
   const p = PLACES[0]; world.setRegion(p.lat, p.lon); world.loadTile(Math.floor(world.ox), Math.floor(world.oy)); setSky(5.1, 0); stage.env.update(scene, 5.1); stage.early(scene, cam, CITYMATS);
   await Promise.all([stage.load(v => ui.load(v * 0.3)), document.fonts?.load('700 20px "Gothic A1"', "가").catch(() => {})]);
-  phen.folk = folk; onFolk(async (o, d) => { renderer.initTexture(d.hard.map); await renderer.compileAsync(o, cam, scene); });
+  phen.folk = folk; phen.crowd.make = (i, k) => new Stand(i, k); onFolk(async (o, d) => { renderer.initTexture(d.hard.map); await renderer.compileAsync(o, cam, scene); });
   body.load(); warmPeople(); const saved0 = load(); if (saved0?.fin != null) readyCrowd();
   await Promise.race([waitWorld(12000), wait(12000)]); const bar = setInterval(() => ui.load(0.35 + stage.built * 0.6), 120);
   const r = world.startPoint(0, 0); if (r) { me.x = r.x; me.z = r.z; titleYaw = r.yaw; phen.anchor = {}; }

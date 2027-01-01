@@ -93,11 +93,21 @@ export function hull(D, parts, { n = 48, step = 0.02, x0 = 0, z0 = 0, maxX = 0.2
   return (a, y) => { const f = ((a / 6.28318 + 1) * n) % n, i = Math.floor(f), t = f - i, g = y / step, j = Math.floor(g), s = g - j, v = (j, i) => { for (let r = 0; r < 6; r++) { const q = M.get(`${j + r}_${(i + n) % n}`) || M.get(`${j - r}_${(i + n) % n}`); if (q) return q; } return 0.1; }; return mix(mix(v(j, i), v(j, i + 1), t), mix(v(j + 1, i), v(j + 1, i + 1), t), s); };
 }
 const legW = (D, y0, y1) => (x, y) => { const t = ss(y0, y1, y) * 0.75, r = ss(-0.08, 0.08, x); return [["C_Hips", 1 - t], ["L_UpperLeg", t * r], ["R_UpperLeg", t * (1 - r)]]; };
-/** 허리 아래로 내려오는 자락 */
-export function skirt(D, c, { top, bottom, flare = 0.06, gap = 0.008, open = 0, folds = 10, deep = 0.006, over, back = 0 }) {
-  const H = hull(D, over || D.parts.filter(p => /Bottoms|Body|Tops/.test(p.name)), { maxX: 0.3 }), hip = Math.min(top - 0.06, B(D, "C_Hips").p[1] - 0.06), R = a => { let m = 0; for (let y = hip - 0.1; y <= top; y += 0.02) m = Math.max(m, H(a, y)); return m; }, rr = [...Array(65)].map((_, i) => R((i / 64) * 6.28318 - Math.PI)), sm = rr.map((_, i) => [-4, -3, -2, -1, 0, 1, 2, 3, 4].reduce((s, d) => s + rr[(i + d + 64) % 64], 0) / 9), at2 = u => { const f = u * 64, i = Math.min(63, Math.floor(f)); return mix(sm[i], sm[i + 1], f - i); };
-  const geo = grid(72, 16, (u, v) => { const k = open ? mix(open, 1 - open, u) : u, a = k * Math.PI * 2, y = mix(top, bottom, v), t = ss(0, 0.35, v), ang = a, q = ((ang / 6.28318) + 0.5) % 1, base = mix(Math.max(H(ang > Math.PI ? ang - 6.28318 : ang, y), 0.05), at2(q), t), r = Math.max(base, at2(q) * t) + gap + flare * v + Math.sin(a * folds) * deep * v + back * v * Math.max(0, -Math.cos(a)); return [Math.sin(ang) * r, y, Math.cos(ang) * r]; }, !open);
-  return add(D, geo, legW(D, hip, bottom), c, { name: "Skirt" });
+const topsOf = D => D.parts.filter(p => /Tops/.test(p.name));
+/** 윗옷 허리를 조인다 */
+export function cinch(D, y, k = 0.88, w = 0.07) { const c = B(D, "C_Spine").p; for (const p of topsOf(D)) eachV(p, (i, x, q, z) => { if (Math.abs(x) > 0.2) return; const t = 1 - (1 - k) * Math.exp(-(((q - y) / w) ** 2)); p.pos[i * 3] = x * t; p.pos[i * 3 + 2] = c[2] + (z - c[2]) * t; }); }
+/** 허리 아래로 내려오는 자락. 맨몸 둘레에서 재므로 윗옷이 헐렁해도 통처럼 벌어지지 않는다. coat: 윗옷에 이어지는 코트 자락 */
+export function skirt(D, c, { top, bottom, flare = 0.05, gap = 0.01, folds = 9, deep = 0.008, pleat = false, coat = false, slit = coat, back = 0 }) {
+  const tops = topsOf(D); if (coat) { for (const p of tops) D.parts[D.parts.indexOf(p)] = keep(D, p, (x, y) => y > top - (slit ? 0.012 : 0.05) || Math.abs(x) > 0.24); }
+  let hem = 9; for (const p of topsOf(D)) eachV(p, (i, x, y) => { if (Math.abs(x) < 0.2) hem = Math.min(hem, y); });
+  const HB = hull(D, D.nude, { maxX: 0.3 }), HT = hull(D, topsOf(D), { maxX: 0.2 }), hip = B(D, "C_Hips").p[1] - 0.05, W = a => Math.atan2(Math.sin(a), Math.cos(a)), N = 72;
+  if (coat && !slit) for (const p of topsOf(D)) eachV(p, (i, x, y, z) => { const k = 1 - 0.16 * (1 - ss(top - 0.03, top + 0.004, y)); if (Math.abs(x) < 0.2) { p.pos[i * 3] = x * k; p.pos[i * 3 + 2] = z * k; } });
+  const soft = f => { const r = [...Array(N)].map((_, i) => f((i / N) * 6.28318 - Math.PI)), s = r.map((_, i) => [-4, -3, -2, -1, 0, 1, 2, 3, 4].reduce((q, d) => q + r[(i + d + N) % N], 0) / 9); return a => { const g = ((a / 6.28318 + 1.5) % 1) * N, i = Math.floor(g); return mix(s[i % N], s[(i + 1) % N], g - i); }; };
+  const HIP = soft(a => { let m = 0; for (let y = hip - 0.1; y <= hip + 0.05; y += 0.02) m = Math.max(m, HB(a, y)); return m; }), TOP = soft(a => (coat ? HT(a, top) + (slit ? 0.002 : 0.005) : HB(a, top) + 0.006)), th = top - hip;
+  const geo = grid(144, 26, (u, v) => {
+    const a = u * 6.28318, y = mix(top, bottom, v), w = W(a), t = ss(0, th * 1.15, top - y), q = Math.max(0, (hip - y) / (hip - bottom)); let r = mix(TOP(w), HIP(w) + gap + (coat ? 0.014 : 0), t) + flare * q ** 1.15;
+    const d = ss(0, 0.5, v), f = pleat ? Math.abs(((a * folds) / 6.28318) % 1 - 0.3) / 0.7 - 0.5 : (Math.sin(a * folds + 0.7) * 0.5 + Math.sin(a * (folds * 2 - 5) + 2.1) * 0.32 + Math.sin(a * 5 + 4) * 0.35) * (0.35 + 0.65 * Math.abs(Math.sin(a * 1.5 + 0.9))); r += f * deep * (pleat ? 0.45 + d * 0.55 : d * 1.6) + back * v * Math.max(0, -Math.cos(a)); if (slit) r += 0.007 * Math.max(0, 1 - a / 0.55) * ss(0, 0.06, v); else if (!coat && y > hem) r = Math.min(r, HT(w, y) - 0.012); return [Math.sin(a) * r, y, Math.cos(a) * r];
+  }, !slit); return add(D, geo, legW(D, hip, bottom), c, { name: "Skirt" });
 }
 /** 두 그림의 살빛을 맞추는 배율: b를 a처럼 */
 export function match(a, [x0, y0, x1, y1], b, [u0, v0, u1, v1]) { const m = (c, q) => { const d = c.getContext("2d", { willReadFrequently: true }).getImageData(q[0] * c.width, q[1] * c.height, (q[2] - q[0]) * c.width, (q[3] - q[1]) * c.height).data, s = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) s[k] += d[i + k]; return s.map(v => v / (d.length / 4)); }, A = m(a, [x0, y0, x1, y1]), C = m(b, [u0, v0, u1, v1]); return A.map((v, k) => v / C[k]); }
