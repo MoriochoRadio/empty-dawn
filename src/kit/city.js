@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { LOOSE } from "./loose.js";
 import { Builder, hash, rgb, pointInPoly, rng } from "../util.js";
 import { L, TOP, solidMat, solidBld, signMat, glassMat } from "./core.js";
 import { wallMat } from "./wall.js";
@@ -91,7 +92,7 @@ function* build(cell, tile, o, st) {
   for (const s of cell.stops) stop(P, D, s, X, Z, lamp, c, near); for (const p of cell.props) prop(P, D, I, J, p, X, Z, lamp, c, near); for (const s of cell.subways) subway(P, D, s, X, Z, lamp, c, tile, near); for (const s of cell.fuels) fuel(P, s, X, Z, lamp, c, tile, cell);
   const cars = (o.cars ? o.cars(c) : autoCars(cell, tile)).map(q => ({ ...q, id: `${cell.key}:${Math.round(q.x * 2)}:${Math.round(q.z * 2)}`, x: q.x - X, z: q.z - Z })).filter(q => !GONE.has(q.id)); c.cars = cars; c.lod = parkCars(group, cars, true).lod;
   for (const q of cars) { const w = q.type === "bus" ? 1.2 : 0.95, l = { sedan: 2.35, suv: 2.3, mini: 1.8, truck: 2.55, covered: 2.2, bus: 4.6 }[q.type], ux = Math.cos(q.rot), uz = -Math.sin(q.rot), k = (a, b) => [q.x + X + tile.offX + ux * a - uz * b, q.z + Z + tile.offZ + uz * a + ux * b], cs = [k(-l, -w), k(l, -w), k(l, w), k(-l, w)], ns = [[uz, -ux], [ux, uz], [-uz, ux], [-ux, -uz]]; cs.forEach((p, i) => { const r = cs[(i + 1) % 4]; const e = [p[0], p[1], r[0], r[1], ...ns[i]]; e.car = q.id; c.edges.push(e); }); if (q.type !== "covered" && q.type !== "bus") c.act.push({ kind: "car", q, cell: c, x: q.x + x0, z: q.z + z0, r: 3.1, id: q.id }); if (q.type === "covered") I.put("covered_car", q.x, 0, q.z, q.rot + Math.PI / 2, 1); if (q.r > 0.88 && q.type !== "covered") lamp(q.x + ux * (l + 0.3), 0.7, q.z + uz * (l + 0.3), q.r > 0.94 ? [1, 0.9, 0.75] : [1, 0.45, 0.08], q.r > 0.94 ? 9 : 4, 8, 2.2, q.r > 0.94 ? 1.6 : 0.9), (c.lamps[c.lamps.length - 1].car = q.id); }
-  I.build(group); J.build(near); yield;
+  I.build(group); { const ims = J.build(near); c.loose = [...J.l].filter(([n]) => LOOSE(n)).flatMap(([name, a]) => { const mine = ims.filter(m => m.userData.from === name); return mine.length ? a.flatMap(([x, y, z, rot, s, , tilt, sq], i) => (y < 0.3 && !sq ? [{ name, x, y, z, rot, s, tilt, i, ims: mine }] : [])) : []; }); } yield;
   if (!Gl.empty) add(Gl.geometry(), glassMat, { cast: false, order: 3 });
   if (!P.empty) add(P.geometry(), solidMat); if (!D.empty) add(D.geometry(), solidMat, { to: near }); if (top) { if (!BP.empty) add(BP.geometry(), solidBld); if (!BD.empty) add(BD.geometry(), solidBld); }
   if (glows.length) { const g = new THREE.BufferGeometry(); g.setAttribute("position", F32(glows.flatMap(q => q.slice(0, 3)), 3)); g.setAttribute("color", F32(glows.flatMap(q => q[3]), 3)); g.setAttribute("aData", F32(glows.flatMap(q => [q[4], q[5]]), 2)); const m = new THREE.Points(g, glowMat); m.renderOrder = 6; group.add(m); }

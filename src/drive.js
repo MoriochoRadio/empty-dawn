@@ -11,6 +11,14 @@ const SPEC = { sedan: { max: 31, acc: 4.4, base: 2.8, half: 2.3, hw: 0.93, name:
 export const carName = t => SPEC[t]?.name || "차";
 /** 세워 둔 차의 사정은 늘 같다: 문이 열려 있는지, 기름이 얼마나 남았는지 */
 export const openCar = id => hash(id, "open") < 0.62;
+/* 바퀴 자국: 땅에 눌어붙는 검은 띠. 오래된 것부터 지워진다 */
+const SK = 900;
+export class Skids {
+  constructor() { const g = new THREE.BufferGeometry(); this.p = new THREE.BufferAttribute(new Float32Array(SK * 12), 3).setUsage(THREE.DynamicDrawUsage); this.a = new THREE.BufferAttribute(new Float32Array(SK * 4), 1).setUsage(THREE.DynamicDrawUsage); g.setAttribute("position", this.p); g.setAttribute("a", this.a); const I = []; for (let i = 0; i < SK; i++) I.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3); g.setIndex(I); this.n = 0; this.last = {};
+    this.o = new THREE.Mesh(g, new THREE.ShaderMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, vertexShader: "attribute float a;varying float k;varying vec3 w;void main(){k=a;w=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}", fragmentShader: "varying float k;varying vec3 w;float h(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5);}void main(){gl_FragColor=vec4(vec3(.012),k*(.62+.38*h(floor(w.xz*90.)))*exp(-distance(w,cameraPosition)*.012));}" })); this.o.frustumCulled = false; this.o.renderOrder = 1; }
+  /** 바퀴 하나의 자리. k 가 0이면 띠를 끊는다 */
+  put(id, x, z, dx, dz, k) { const l = this.last[id]; if (k <= 0.02) { this.last[id] = null; return; } const c = { x, z, k, ax: x - dz * 0.09, az: z + dx * 0.09, bx: x + dz * 0.09, bz: z - dx * 0.09 }; if (!l) { this.last[id] = c; return; } if (Math.hypot(x - l.x, z - l.z) < 0.16) return; const i = (this.n++ % SK) * 4; if (Math.hypot(x - l.x, z - l.z) < 3) { this.p.setXYZ(i, l.ax, 0.045, l.az); this.p.setXYZ(i + 1, l.bx, 0.045, l.bz); this.p.setXYZ(i + 2, c.ax, 0.045, c.az); this.p.setXYZ(i + 3, c.bx, 0.045, c.bz); this.a.setX(i, l.k); this.a.setX(i + 1, l.k); this.a.setX(i + 2, k); this.a.setX(i + 3, k); this.p.needsUpdate = this.a.needsUpdate = true; } this.last[id] = c; }
+}
 const ALL = new Set();
 /* 운전대 쥐는 법. 각은 테 위의 자리(오른쪽 0, 위 90도). 손마다 편한 범위를 벗어나면 떼었다가 반대쪽을 다시 잡는다. */
 const D2 = Math.PI / 180, LOCK = 450 * D2, REST = { 1: 14 * D2, [-1]: 166 * D2 }, LO = { 1: -72 * D2, [-1]: 58 * D2 }, HI = { 1: 122 * D2, [-1]: 252 * D2 };
@@ -46,10 +54,12 @@ export class Car {
     if (go > 0) a = this.v < -0.2 ? 8 : dry ? 0 : s.acc * (1 - (Math.max(0, this.v) / s.max) ** 1.5); else if (go < 0) a = this.v > 0.2 ? -8.5 : dry ? 0 : -2.6 * (1 - Math.min(1, -this.v / 6.5)); const v0 = this.v;
     this.v += a * dt; const roll = (go ? 0.1 : 0.75) + this.v * this.v * 0.0012 + (k.hand ? 5.5 : 0) + (wet ? 1.4 : 0); this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), roll * dt);
     const st = (k.left ? 1 : 0) - (k.right ? 1 : 0), lim = lerp(0.6, 0.075, Math.min(1, Math.abs(this.v) / 27) ** 0.55); const cap = (st ? 13 : 15) * (0.6 / LOCK) * dt; this.st = st; this.steer += clamp((st * lim - this.steer) * Math.min(1, dt * (st ? 7 : 5.5)), -cap, cap);
-    let w = (this.v / s.base) * Math.tan(this.steer); const side = Math.abs(w * this.v), grip = k.hand ? 4.6 : wet ? 6 : 8; this.slip = Math.max(0, side - grip * 0.8) + (k.hand && Math.abs(this.v) > 5 ? 3 : 0); if (side > grip) w *= grip / side; if (k.hand && Math.abs(this.v) > 4) w *= 1.55;
+    // 차머리가 도는 것과 차가 실제로 미끄러져 가는 쪽(beta)을 따로 셈한다. 바퀴가 버티는 힘만큼만 가는 쪽이 머리를 따라온다
+    const V0 = Math.abs(this.v), grip = k.hand ? 4.2 : wet ? 5.4 : 8.6; let w = (this.v / s.base) * Math.tan(this.steer); const side = Math.abs(w * this.v), most = k.hand ? 9.5 : grip * (wet ? 1.3 : 1.12); if (side > most) w *= most / side;
+    this.yr = (this.yr || 0) + (w - (this.yr || 0)) * Math.min(1, dt * (V0 > 3 ? (wet || k.hand ? 5 : 9) : 30)); w = this.yr; this.beta = clamp((this.beta || 0) - w * dt, -1.15, 1.15); { const lim = V0 > 1 ? grip / V0 : 20, b = this.beta; this.beta -= clamp(b * 9, -lim, lim) * dt; if (Math.abs(this.beta) > Math.abs(b) || this.beta * b < 0) this.beta = 0; } const sl = Math.abs(Math.sin(this.beta)) * V0; if (sl > 0.3) this.v -= Math.sign(this.v) * Math.min(V0, sl * grip * 0.11 * dt * (k.hand ? 2 : 1)); this.lock = (k.hand && V0 > 2) || (k.down && this.v > 9); this.slip = Math.max(0, sl - 0.5) * 1.6 + (this.lock ? 2.4 : 0);
     const acc = (this.v - v0) / Math.max(dt, 1e-3); this.roll += (clamp(w * this.v * 0.0052, -0.05, 0.05) - this.roll) * Math.min(1, dt * 5); this.nose += (clamp(-acc * 0.0032, -0.022, 0.03) - this.nose) * Math.min(1, dt * 5);
     for (let i = 0; i < n; i++) {
-      this.h += (w * dt) / n; const [fx, fz] = this.f; this.x += (fx * this.v * dt) / n; this.z += (fz * this.v * dt) / n;
+      this.h += (w * dt) / n; const [fx, fz] = this.f, mx = Math.cos(this.h + this.beta), mz = -Math.sin(this.h + this.beta); this.x += (mx * this.v * dt) / n; this.z += (mz * this.v * dt) / n;
       for (const q of [s.half - s.hw * 0.9, 0, -s.half + s.hw * 0.9]) { const [x, z] = this.at(q, 0), p = { x, z }; this.world.collide(p, s.hw, s.hw * 0.82); const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz); if (d < 1e-4) continue; const m = Math.min(1, 0.7 / d); this.x += dx * m; this.z += dz * m; this.h += clamp((q * (fz * dx - fx * dz)) / 7, -0.05, 0.05); const into = -(this.v * (fx * dx + fz * dz)) / d; if (into > 0) { hit = Math.max(hit, into); this.v -= Math.sign(this.v) * into * Math.min(1, (Math.abs(fx * dx + fz * dz) / d) * 1.18); } }
     }
     this.spin += (this.v * dt) / 0.33; if (!dry) this.fuel = Math.max(0, this.fuel - dt * (0.006 + Math.abs(this.v) * 0.0011 + (go > 0 ? 0.008 : 0))); this.shake = Math.max(this.shake * Math.exp(-dt * 7), hit > 2 ? Math.min(1, hit / 12) : 0); return hit;

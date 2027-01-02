@@ -5,7 +5,7 @@ import { optsHtml, optsBind } from "./opts.js";
 
 const NEED = [["full", "food", "배부름"], ["warm", "warm", "온기"], ["rest", "rest", "기운"]];
 const need = (v, on = "on") => NEED.map(([k, i, n]) => `<div class="need ${v[k] < 20 ? "low" : ""} ${typeof on === "function" ? (on(k) ? "on" : "") : on}">${icon(i)}<span>${n}</span><i><u style="transform:scaleX(${Math.round(v[k]) / 100})"></u></i></div>`).join("");
-const KEYS = [["W A S D", "걷기"], ["Shift", "뛰기"], ["Space", "뛰어오르기, 차에서는 손 브레이크"], ["C", "앉기"], ["E", "살펴보기, 말 걸기, 타고 내리기"], ["L", "손전등, 전조등"], ["H", "손 흔들기, 경적"], ["V", "운전석과 차 밖"], ["T", "차로 다른 동네 가기"], ["F", "사진 찍기"], ["Tab", "가방"], ["J", "기록장"], ["M", "지도"], ["B", "이 건물에서 지내기"], ["N", "소리 켜고 끄기"]];
+const KEYS = [["W A S D", "걷기"], ["Shift", "뛰기"], ["Space", "뛰어오르기, 차에서는 손 브레이크"], ["C", "앉기"], ["E", "살펴보기, 말 걸기, 타고 내리기"], ["L", "손전등, 전조등"], ["H", "손 흔들기, 경적"], ["G", "발로 차기"], ["Q", "담배를 피울 때 빨아들이기, X로 끄기"], ["V", "운전석과 차 밖"], ["T", "차로 다른 동네 가기"], ["F", "사진 찍기"], ["Tab", "가방"], ["J", "기록장"], ["M", "지도"], ["B", "이 건물에서 지내기"], ["N", "소리 켜고 끄기"]];
 
 const HUE = { store: "#2c6fd1", mart: "#2f8a4e", dept: "#6b4fa0", sauna: "#d4552a", pharm: "#1b9488", stop: "#4d5357", subway: "#1b1c1e" }, NAME = { ...TYPE_NAME, stop: "버스 정류장", subway: "지하철" }, PATH = {};
 export function buildUI(root) {

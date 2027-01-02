@@ -101,7 +101,7 @@ export class World {
     for (const [k, c] of this.live) {
       const dx = Math.max(c.x0 - px, 0, px - c.x0 - cs), dz = Math.max(c.z0 - pz, 0, pz - c.z0 - cs);
       if (Math.hypot(dx, dz) > DROP) { this.drop(c); this.live.delete(k); this.dirty = true; }
-      else { c.near.visible = Math.hypot(dx, dz) < NEAR; c.lod?.(px - c.group.position.x, pz - c.group.position.z); }
+      else { const e = this.eye, ex = e ? Math.max(c.x0 - e.x, 0, e.x - c.x0 - cs) : dx, ez = e ? Math.max(c.z0 - e.z, 0, e.z - c.z0 - cs) : dz; c.near.visible = Math.min(Math.hypot(dx, dz), Math.hypot(ex, ez)) < NEAR || c === this.keep; c.lod?.(px - c.group.position.x, pz - c.group.position.z); }
     }
     if (this.dirty || Math.hypot(px - this.lamps.x, pz - this.lamps.z) > 18) { this.dirty = false; this.lamps.set([...this.live.values()].flatMap(c => c.lamps).concat(this.dyn), px, pz); }
     this.pending = pending;

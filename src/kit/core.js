@@ -17,6 +17,8 @@ export const K = {
   /** 위에서 내려다볼 때 건물 위쪽을 잘라 낸다 */
   uCut: { value: 1e4 },
   /** 비치는 면의 높이와 물결 무늬 세기 */
+  /** 밤 차 안에 도는 계기판 빛 */
+  uCab: { value: 0 },
   uMirrorY: { value: 0 }, uCaus: { value: 0 },
   /** 베어 문 자리: 둥근 구멍 둘, 몇 입인지, 속살 색 */
   uBite: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uBiteN: { value: 0 }, uBiteC: { value: new THREE.Vector3(0.9, 0.86, 0.76) },
@@ -53,7 +55,7 @@ export async function loadTextures(renderer, S = 1024, progress = () => {}) {
 }
 
 export const LAMP = /* glsl */ `
-uniform sampler2D tLamp,tGrid;uniform vec3 uGrid;uniform float uLampK,uIn;uniform vec3 uBeam,uBeamD,uBeamR;uniform vec4 uBeamK;
+uniform sampler2D tLamp,tGrid;uniform vec3 uGrid;uniform float uLampK,uIn;uniform vec3 uBeam,uBeamD,uBeamR;uniform vec4 uBeamK;uniform float uCab;
 float flick(float f){return f>.93?(.35+.65*step(.18,h11(floor(uTime*9.)+f*99.)))*(.7+.3*step(.5,h11(floor(uTime*1.3)+f*31.))):1.;}
 /** 전조등이나 손전등 한 줄기 */
 void beamSum(vec3 P,vec3 N,vec3 V,float rough,vec3 dc,vec3 sc,inout vec3 dif,inout vec3 spe){
@@ -63,6 +65,7 @@ void beamSum(vec3 P,vec3 N,vec3 V,float rough,vec3 dc,vec3 sc,inout vec3 dif,ino
 /** 가까운 등불 여덟 개의 빛을 더한다 */
 void lampSum(vec3 P,vec3 N,vec3 V,float rough,vec3 dc,vec3 sc,inout vec3 dif,inout vec3 spe){
  if(uBeamK.x>.001)beamSum(P,N,V,rough,dc,sc,dif,spe);
+ if(uCab>0.){float cb=uCab*smoothstep(1.7,.3,length(P-cameraPosition));dif+=dc*vec3(.62,.8,1.)*cb*(.45+.55*max(0.,dot(N,normalize(vec3(0.,.35,0.)+cameraPosition-P))));}
  vec2 g=(P.xz-uGrid.xy)/uGrid.z;if(g.x<0.||g.y<0.||g.x>=64.||g.y>=64.)return;ivec2 c=ivec2(g);
  for(int k=0;k<2;k++){vec4 id=texelFetch(tGrid,c+ivec2(k*64,0),0)*255.;for(int i=0;i<4;i++){int q=int(id[i]+.5)-1;if(q<0)return;
   vec4 a=texelFetch(tLamp,ivec2(q,0),0),b=texelFetch(tLamp,ivec2(q,1),0);vec3 L=a.xyz-P;float d2=dot(L,L),d=sqrt(d2);if(d>a.w)continue;L/=d;

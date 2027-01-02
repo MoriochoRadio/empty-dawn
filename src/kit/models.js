@@ -36,7 +36,7 @@ export class Placer {
       for (const { g, m } of p.parts) {
         const im = new THREE.InstancedMesh(g, m, a.length); im.userData.shared = true;
         a.forEach(([x, y, z, r, s, t, tl, sq], i) => { M.compose(A.set(x, y, z), Q.setFromEuler(E.set(tl, r, 0, "YXZ")), sq ? S.set(...sq) : S.setScalar(s)); im.setMatrixAt(i, M); im.setColorAt(i, C.set(t || "#ffffff")); });
-        im.castShadow = shadow && !m.transparent; im.receiveShadow = true; im.computeBoundingSphere(); group.add(im); out.push(im);
+        im.castShadow = shadow && !m.transparent; im.receiveShadow = true; im.computeBoundingSphere(); im.userData.from = n; group.add(im); out.push(im);
       }
     }
     return out;

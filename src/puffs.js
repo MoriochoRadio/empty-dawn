@@ -10,9 +10,9 @@ export class Puffs {
 attribute vec4 aP,aQ;attribute vec3 aC;varying vec2 v;varying vec3 vL,vW;varying vec2 vA;${common}
 uniform sampler2D tLamp,tGrid;uniform vec3 uGrid,uBeam,uBeamD;uniform vec4 uBeamK;uniform float uLampK,uIn;
 void main(){v=position.xy;float c=cos(aQ.y),s=sin(aQ.y);vec2 q=mat2(c,s,-s,c)*position.xy*aP.w;vec3 R=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]),Up=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);vW=aP.xyz+R*q.x+Up*q.y;
- vec3 l=mix((uHor*.75+uTop*.55)*uAmb*.7+uSunCol*.16*(1.-uNight)*uAmb,vec3(.34,.32,.29),uIn);vec2 g=(aP.xz-uGrid.xy)/uGrid.z;if(g.x>=0.&&g.y>=0.&&g.x<64.&&g.y<64.){vec4 id=texelFetch(tGrid,ivec2(g),0)*255.;for(int i=0;i<4;i++){int k=int(id[i]+.5)-1;if(k<0)break;vec4 a=texelFetch(tLamp,ivec2(k,0),0),b=texelFetch(tLamp,ivec2(k,1),0);vec3 d=a.xyz-aP.xyz;float d2=dot(d,d),x=d2/(a.w*a.w);if(x<1.)l+=b.rgb*uLampK*(1.-x)*(1.-x)/(d2+.8)*.16;}}
+ vec3 l=mix((uHor*.75+uTop*.55)*uAmb*1.15+uSunCol*.16*(1.-uNight)*uAmb,vec3(.34,.32,.29),uIn);vec2 g=(aP.xz-uGrid.xy)/uGrid.z;if(g.x>=0.&&g.y>=0.&&g.x<64.&&g.y<64.){vec4 id=texelFetch(tGrid,ivec2(g),0)*255.;for(int i=0;i<4;i++){int k=int(id[i]+.5)-1;if(k<0)break;vec4 a=texelFetch(tLamp,ivec2(k,0),0),b=texelFetch(tLamp,ivec2(k,1),0);vec3 d=a.xyz-aP.xyz;float d2=dot(d,d),x=d2/(a.w*a.w);if(x<1.)l+=b.rgb*uLampK*(1.-x)*(1.-x)/(d2+.8)*.16;}}
  if(uBeamK.x>.001){vec3 d=aP.xyz-uBeam;float L=length(d);l+=vec3(1.,.93,.8)*uBeamK.x*.07*smoothstep(uBeamK.y-.04,1.,dot(d/L,uBeamD))/(1.+L*L*.02);}
- vL=l*aC;vA=vec2(aQ.x*smoothstep(.06,.3,length(aP.xyz-cameraPosition)),aQ.z);gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.);}`, fragmentShader: `
+ l=mix(vec3(dot(l,vec3(.3,.55,.15))),l,.55);vL=l*aC;vA=vec2(aQ.x*smoothstep(.06,.3,length(aP.xyz-cameraPosition)),aQ.z);gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.);}`, fragmentShader: `
 varying vec2 v;varying vec3 vL,vW;varying vec2 vA;${common}
 void main(){float r=length(v);if(r>1.)discard;vec2 q=v*1.7+vA.y*37.;float n=vnoise(q*1.3)*.5+vnoise(q*2.9+4.)*.32+vnoise(q*6.1)*.18,a=smoothstep(1.,.1,r+(n-.5)*.9)*vA.x*(.45+n*.9);if(a<.003)discard;gl_FragColor=vec4(fogged(vL*(.8+.4*n),vW),a);}` });
     this.o = new THREE.Mesh(g, m); this.o.frustumCulled = false; this.o.renderOrder = 7; this.l = []; this.g = g;

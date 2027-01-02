@@ -99,7 +99,7 @@ export class Body {
   stub() { if (!this.smoke) return; this.smoke = null; this.free("R"); this.on("stub"); }
   smokeStep(dt) {
     const s = this.smoke, H = this.held.R; if (!s || !H) return null; const c = H.children[0].userData; s.t += dt; const drag = s.want && s.left > 0.04; s.k += ((drag ? 1 : 0) - s.k) * Math.min(1, dt * (drag ? 6 : 4.5)); const at1 = s.k > 0.93; if (at1 && drag) { s.air = Math.min(1, s.air + dt * 0.75); s.left -= dt * 0.055; s.glow += (1 - s.glow) * dt * 5; } else { s.glow += (0.16 - s.glow) * dt * 2.5; s.left -= dt * 0.0035; }
-    if (!drag && s.air > 0.06 && s.k < 0.5) { s.out += dt; if (s.out > 0.25) { this.on("exhale", s.air); s.air -= dt * 0.55; if (s.air <= 0.06) { s.air = 0; s.out = 0; } } } s.ash += dt * (drag ? 0.12 : 0.012); if (!drag && s.ash > 0.5 && s.k < 0.05 && s.air <= 0) { s.fl = 0.5; s.ash = 0; this.on("ash"); } if (s.fl > 0) s.fl -= dt; c.set(Math.max(0.02, s.left), s.glow, s.ash); if (s.left <= 0.05 && !drag) { this.stub(); return null; }
+    if (!drag && s.air > 0.06 && s.k < 0.5) { s.out += dt; if (s.out > 0.25) { if (Math.random() < dt * 24) this.on("exhale", s.air); s.air -= dt * 0.62; if (s.air <= 0.06) { s.air = 0; s.out = 0; } } } s.ash += dt * (drag ? 0.12 : 0.012); if (!drag && s.ash > 0.5 && s.k < 0.05 && s.air <= 0) { s.fl = 0.5; s.ash = 0; this.on("ash"); } if (s.fl > 0) s.fl -= dt; c.set(Math.max(0.02, s.left), s.glow, s.ash); if (s.left <= 0.05 && !drag) { this.stub(); return null; }
     return s.fl > 0 ? SM.flick : s.k > 0.02 ? [SM.low, SM.lip, ease(clamp(s.k, 0, 1))] : SM.low;
   }
   jump() { if (this.air || this.crouch) return false; this.air = 1; this.vy = 3.5; return true; }

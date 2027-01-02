@@ -116,6 +116,8 @@ export class Sound {
   slurp() { for (let i = 0; i < 7; i++) setTimeout(() => this.burst(1100 + i * 190, 0.09, 0.05, "bandpass", 2.4), i * 62); }
   spark() { this.burst(4200, 0.03, 0.2, "highpass"); setTimeout(() => this.burst(1700, 0.05, 0.16, "bandpass", 1.6), 26); }
   breath(out) { this.hiss(out ? 1100 : 2300, out ? 0.9 : 0.5, out ? 0.03 : 0.018, "bandpass"); }
+  /** 물건이 부딪치는 소리. k 는 세기 */
+  knock(kind, k) { if (k < 0.03) return; const b = (...a) => this.burst(...a); if (kind === "can") { b(3300 + Math.random() * 1500, 0.05, 0.2 * k, "bandpass", 9); b(1900, 0.04, 0.12 * k, "bandpass", 6); } else if (kind === "bag") { b(260, 0.14, 0.3 * k, "lowpass"); b(3200, 0.12, 0.05 * k, "bandpass"); } else if (kind === "card") { b(190, 0.1, 0.34 * k, "lowpass", 1.3); b(1100, 0.05, 0.08 * k); } else if (kind === "crate") { b(520, 0.07, 0.3 * k, "bandpass", 3); b(1500, 0.05, 0.14 * k, "bandpass", 3); } else if (kind === "ball") b(150, 0.12, 0.42 * k, "lowpass", 3); else { b(330, 0.09, 0.34 * k, "bandpass", 2.4); b(2300, 0.05, 0.09 * k, "bandpass", 4); } }
   click() { this.burst(2600, 0.025, 0.12, "bandpass", 3); }
   /** 라디오 잡음. 방송이 나오는 동안만 작게 깔린다. */
   static(on) { const c = this.ctx; if (!c) return; if (!this.fuzz) { if (!on) return; const s = c.createBufferSource(), f = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.noise; s.loop = true; f.type = "bandpass"; f.frequency.value = 2100; f.Q.value = 0.6; a.gain.value = 0; s.connect(f).connect(a).connect(this.out); s.start(); this.fuzz = a; } if (on) this.burst(2600, 0.16, 0.08, "bandpass", 0.8); this.fuzz.gain.setTargetAtTime(on ? 0.011 : 0, c.currentTime, 0.15); }

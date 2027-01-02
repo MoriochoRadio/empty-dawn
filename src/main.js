@@ -19,7 +19,9 @@ import { buildUI } from "./ui.js";
 import { opts, onOpts } from "./opts.js";
 import { Body } from "./body.js";
 import { Puffs } from "./puffs.js";
-import { Car, openCar, carName } from "./drive.js";
+import { Phys } from "./phys.js";
+import { Self } from "./self.js";
+import { Car, Skids, openCar, carName } from "./drive.js";
 import { GONE } from "./kit/car.js";
 import { Tale, TAPES } from "./tale.js";
 
@@ -65,6 +67,7 @@ const keys = new Set();
 /** 지금 몰거나 세워 둔 내 차, 운전 중인지, 뒤지는 중인 일 */
 let car = null, driving = false, digging = null, shift = null;
 const body = new Body(), puffs = new Puffs(); let drunk = 0, emberT = 0;
+const phys = new Phys(scene, world, sound), self = new Self(), skids = new Skids(); scene.add(skids.o);
 const MV = new THREE.Vector3(), up = (x, y, z) => MV.set(x, y, z).applyQuaternion(cam.quaternion);
 /** 먹고 마시고 피우는 동안 나는 소리와 김, 연기 */
 body.on = (n, v) => {
@@ -75,6 +78,15 @@ body.on = (n, v) => {
   else if (n === "spark") sound.spark(); else if (n === "exhale") body.exhale(puffs, cam, v); else if (n === "stub") sound.burst(600, 0.12, 0.08, "lowpass"); else if (n === "ah" || n === "kyah") sound.breath(1);
   else if (n === "ash") { const p = body.ember(new THREE.Vector3()); if (p) for (let i = 0; i < 4; i++) puffs.add(p, { x: (Math.random() - 0.5) * 0.1, y: -0.2, z: (Math.random() - 0.5) * 0.1 }, { s: 0.003, to: 0.006, life: 0.9, a: 0.8, up: -2.5, drag: 0.5, col: [0.5, 0.49, 0.47] }); }
 };
+/** 사람들이 내는 연기와 김 */
+function folkFx(n, p, d) { if (n === "smoke") for (let i = 0; i < 9; i++) puffs.add(p, { x: d.x * (0.5 + Math.random() * 0.4), y: 0.05 + Math.random() * 0.1, z: d.z * (0.5 + Math.random() * 0.4) }, { s: 0.02, to: 0.3, life: 2.4, a: 0.15, up: 0.1, late: i * 0.07, col: [0.95, 0.97, 1.02] }); else if (n === "ember") puffs.add(p, { x: 0, y: 0.1, z: 0 }, { s: 0.004, to: 0.07, life: 1.8, a: 0.15, up: 0.05, drag: 0.5 }); else if (n === "steam") puffs.add(p, { x: 0, y: 0.1, z: 0 }, { s: 0.015, to: 0.07, life: 1.1, a: 0.1, up: 0.08 }); else if (n === "flash") sound.shutter(); }
+/** 미끄러지는 바퀴: 자국, 연기, 물보라 */
+let tyT = 0;
+function tyres(dt) {
+  const v = Math.abs(car.v), wetR = phen.tideLevel > 0.3 || phen.snow.k > 0.4, k = Math.min(1, car.slip / 4), [fx, fz] = car.f, puff = (tyT -= dt) < 0; if (puff) tyT = 0.035;
+  for (const [i, a, b] of [[0, -car.s.base / 2, -car.s.hw * 0.82], [1, -car.s.base / 2, car.s.hw * 0.82], [2, car.s.base / 2, -car.s.hw * 0.82], [3, car.s.base / 2, car.s.hw * 0.82]]) { const [x, z] = car.at(a, b), q = k * (i < 2 ? 1 : car.lock && !held("Space") ? 0.8 : 0.45); skids.put(i, x, z, Math.cos(car.h + car.beta), -Math.sin(car.h + car.beta), v > 2 && !wetR ? q * 0.62 : 0); if (!puff || v < 3) continue; if (!wetR && q > 0.35 && i < 2) puffs.add({ x, y: 0.12, z }, { x: fx * car.v * 0.25 + (Math.random() - 0.5), y: 0.5, z: fz * car.v * 0.25 + (Math.random() - 0.5) }, { s: 0.16, to: 1.1 + Math.random() * 0.7, life: 1.7 + Math.random(), a: 0.42 * q, up: 0.35, col: [0.86, 0.87, 0.9] }); if (wetR && i < 2) puffs.add({ x, y: 0.1, z }, { x: -fx * v * 0.12 + (Math.random() - 0.5), y: 0.7 + v * 0.05, z: -fz * v * 0.12 + (Math.random() - 0.5) }, { s: 0.1, to: 0.7, life: 0.7, a: Math.min(0.2, v * 0.012), up: -1.6, col: [0.9, 0.95, 1.05] }); }
+  if (puff && v < 3 && car.fuel > 0 && Math.random() < 0.35) { const [x, z] = car.at(-car.s.half - 0.02, 0.5); puffs.add({ x, y: 0.3, z }, { x: -fx * 0.5, y: 0.08, z: -fz * 0.5 }, { s: 0.05, to: 0.55, life: 1.8, a: 0.07, up: 0.14 }); }
+}
 /** 담배 연기, 술기운 */
 function vices(dt) {
   const s = body.smoke; if (s) { const w = !panel && !talk && keys.has("KeyQ"); if (w && !s.want) sound.breath(0); s.want = w; if ((emberT -= dt) < 0) { emberT = 0.055; const p = body.ember(new THREE.Vector3()); if (p) puffs.add(p, { x: me.vx * 0.3, y: 0.11, z: me.vz * 0.3 }, { s: 0.004, to: 0.075, life: 2.1, a: 0.15 + s.glow * 0.12, up: 0.06, drag: 0.55, col: [0.86, 0.91, 1.04] }); } }
@@ -310,6 +322,7 @@ function streetActs() {
   if (npc) out.push({ kind: "npc", x: npc.mesh.position.x, z: npc.mesh.position.z, r: 2.6 });
   if (phen.cart.o.visible) out.push({ kind: "cart", x: phen.cart.x, z: phen.cart.z, r: 2.9 });
   if (phen.crowd.o.visible) { const m = phen.crowd.near(me.x, me.z); if (m) out.push({ kind: "one", m, x: m.position.x, z: m.position.z, r: 2.2 }); }
+  { const q = mode === "street" && !out.some(a => Math.hypot(a.x - me.x, a.z - me.z) < Math.min(2.4, a.r || 2)) && phys.reach(me.x, me.z); if (q) out.push(q); }
   if (cat?.shown) out.push({ kind: "cat", x: phen.cat.position.x, z: phen.cat.position.z, r: 2.2 });
   return out;
 }
@@ -376,6 +389,7 @@ async function interact() {
   const a = target;
   if (!a || talk || digging) return;
   switch (a.kind) {
+    case "loose": body.play("pick"); phys.lift(a.o); tip("carry", "<kbd>E</kbd> 내려놓기 · 마우스 왼쪽 단추로 던지기"); return;
     case "car": case "mine": return getIn(a);
     case "out": return getOut();
     case "trunk": { if (!(await dig("트렁크를 뒤지는 중", 2.2))) return; a.car.trunk = 1; const r = rng(`trunk-${a.id}`), k = r.pick(lootTable("car")); if (r() < 0.2) return ui.toast("돗자리 하나와 마른 낙엽뿐이다."); if (!give(k)) a.car.trunk = 0; else if (ITEMS[k].odd && !S.odd.includes(k)) S.odd.push(k); return save(); }
@@ -653,13 +667,14 @@ addEventListener("keydown", e => {
   if (e.code === "Escape" || (panel && ["Tab", "KeyJ", "KeyM", "KeyB", "KeyE"].includes(e.code))) { if (shooting) { shooting = false; ui.finder(false); return; } if (panel) return close(); if (mode === "street" || mode === "room") return openPause(); return; }
   if (talk && (e.code === "KeyE" || e.code === "Space")) return ui.next();
   if (panel || (mode !== "street" && mode !== "room")) return;
-  if (e.code === "KeyE") interact();
+  if (e.code === "KeyE") { if (phys.held) { phys.drop(); sound.rustle(); } else interact(); }
+  if (e.code === "KeyG" && mode === "street" && !driving && !me.bike && !digging) kick();
   if (e.code === "KeyF" && !digging) { const on = !shooting; if (on) body.play("phone", "phone"); else body.stop(); if (!on || driving) { shooting = on; ui.finder(on); } else setTimeout(() => { if (panel || talk || mode === "busy") return; shooting = true; ui.finder(true); }, 300); }
   if (e.code === "Space") { if (shooting) shoot(); else if (!driving && !me.bike && body.jump()) sound.rustle(); }
   if (e.code === "KeyC" && !driving) body.crouch = !body.crouch;
   if (e.code === "KeyL") { sound.click(); if (driving) car.lights = !car.lights; else body.light = !body.light; }
   if (e.code === "KeyX" && body.smoking) body.stub();
-  if (e.code === "KeyH") { if (driving) sound.horn(); else if (!me.bike) body.play("wave"); }
+  if (e.code === "KeyH") { if (driving) sound.horn(); else if (!me.bike) { body.play("wave"); Folk.greet(me); } }
   if (e.code === "KeyV" && driving) { car.far = !car.far; glide(); }
   if (e.code === "KeyT" && mode === "street") { if (!driving) ui.toast(car ? "차에 타면 다른 동네로 갈 수 있다." : "차가 있으면 다른 동네로 갈 수 있다."); else if (Math.abs(car.v) > 2.5) ui.toast("먼저 차를 세워야 한다.", 1800); else driveAway(); }
   if (e.code === "Tab") openBag();
@@ -676,8 +691,10 @@ canvas.addEventListener("mousedown", () => {
   if (mode === "title" || panel) return;
   if (talk) return ui.next();
   if (document.pointerLockElement !== canvas) { lock(); drag = true; if (!shooting) return; }
-  if (shooting) shoot();
+  if (shooting) shoot(); else if (phys.held) throwIt();
 });
+function throwIt() { const h = phys.held, d = MV.set(0, 0.16, -1).applyQuaternion(cam.quaternion), k = Math.min(11, 15 / Math.sqrt(1 + h.kg)); phys.drop({ x: d.x * k + me.vx, y: d.y * k + 1.2, z: d.z * k + me.vz }); body.play("toss"); sound.breath(1); }
+let kickT = 0; function kick() { if (T - kickT < 0.5) return; kickT = T; body.dip = 0.04; sound.rustle(); setTimeout(() => { if (phys.kick(me.x, me.z, -Math.sin(me.yaw), -Math.cos(me.yaw), 9)) sound.burst(120, 0.12, 0.3, "lowpass", 2); }, 90); self.kick = 1; }
 addEventListener("mouseup", () => (drag = false));
 addEventListener("mousemove", e => {
   if (panel || mode === "title" || (document.pointerLockElement !== canvas && !drag)) return;
@@ -780,7 +797,7 @@ function step(dt, real) {
     setSky(S.hour, moonAmt()); U.uDay.value = S.day * 24 + S.hour;
     U.uFollow.value += ((active.follow ? 1 : 0) - U.uFollow.value) * Math.min(1, dt);
     if (mode === "street") {
-      const ahead = driving ? Math.sign(car.v) * Math.min(70, Math.abs(car.v) * 3) : 0, fa = driving ? car.f : [0, 0]; world.update(me.x + fa[0] * ahead, me.z + fa[1] * ahead, driving ? 6 : 4);
+      const ahead = driving ? Math.sign(car.v) * Math.min(70, Math.abs(car.v) * 3) : 0, fa = driving ? car.f : [0, 0]; world.eye = me; world.keep = phys.held?.cell; world.update(me.x + fa[0] * ahead, me.z + fa[1] * ahead, driving ? 6 : 4);
       people(dt, T); tale.update(dt, T);
       phones(dt);
       phen.update(T, dt, { x: me.x, z: me.z, fx: -Math.sin(me.yaw), fz: -Math.cos(me.yaw), sx: Math.round(me.x / 40) * 40, sz: Math.round(me.z / 40) * 40 }, id => active[id]?.q ?? 0, U.uNight.value);
@@ -830,6 +847,10 @@ function hand(dt) {
   body.update(dt, T, { v, run: held("ShiftLeft", "ShiftRight"), bob: me.bob, mode: driving ? "drive" : me.bike ? "bike" : "walk", turn: tw, cam, land: () => sound.foot(mode === "room" ? "tile" : wet) }); body.g.visible = on && !(driving && car.far); if (body.low > 0.02 && (driving || me.bike)) body.crouch = false;
   if (puffs.o.parent !== view) view.add(puffs.o); body.puff(puffs, dt, { on: mode === "street" && !driving && !shooting && !facing && (S.hour < 9 || S.hour > 18.5), cam, v });
   if (!(driving ? car.beam() : body.beam(cam, body.light && mode !== "busy"))) K.uBeamK.value.x = 0; vices(dt); puffs.update(dt, T, cam);
+  const dl = body.air ? body.y : 0; if (driving && !car.far && car.cab) { if (self.g.parent !== car.cab.g) car.cab.g.add(self.g); self.g.rotation.set(0, Math.PI, 0); } else if (self.g.parent !== view) view.add(self.g);
+  self.update(dt, T, { x: me.x, y: dl, z: me.z, yaw: me.yaw, pitch: me.pitch, vx: me.vx, vz: me.vz, bob: me.bob, low: body.low, air: body.air, sit: driving, show: (mode === "street" || mode === "room") && !me.bike && !(driving && car.far) && !cam.userData.bare }); if (driving && !car.far) self.g.position.set(0, -car.cab.seat.ey + 0.02, 0.1);
+  K.uCab.value = driving && !car.far ? 0.03 + 0.11 * U.uNight.value : 0; if (driving) tyres(dt);
+  const ph = phys.held, lk = MV.set(0, -0.1, -1).applyQuaternion(cam.quaternion); body.carry = !!ph; if (ph && (driving || me.bike || room || (body.act && body.act.name !== "pick") || body.smoking)) phys.drop(); phys.update(dt, { x: me.x, y: dl, z: me.z, yaw: me.yaw, walk: mode === "street" && !me.bike, driving, car, hx: cam.position.x + lk.x * 0.62, hy: Math.max(0.35, cam.position.y - 0.36 + lk.y * 0.4), hz: cam.position.z + lk.z * 0.62 }); if (phys.hitCar > 2 && driving) car.shake = Math.max(car.shake, Math.min(0.5, phys.hitCar / 60));
   if ((navT -= dt) < 0) { navT = 0.3; const g = mode === "street" ? tale.goal() : null; navTo = g && !g.none ? g : null; }
   if (!navTo || mode !== "street" || shooting || panel || talk) ui.mark(null); else { const d = Math.hypot(navTo.x - me.x, navTo.z - me.z); if (d < 5) ui.mark(null); else { P3.set(navTo.x, Math.min(9, 1.9 + d * 0.016), navTo.z); cam.updateMatrixWorld(); P3.project(cam); let x = P3.x, y = P3.y, edge = false; if (P3.z > 1) { x = -x; y = -1; const k = Math.max(Math.abs(x), 0.001); x = (x / k) * Math.max(Math.abs(x), 0.93); } if (Math.abs(x) > 0.93 || y < -0.8 || y > 0.86) { edge = true; x = clamp(x, -0.93, 0.93); y = clamp(y, -0.2, 0.5); } ui.mark({ x: x / 2 + 0.5, y: 0.5 - y / 2, d, edge }); } }
 }
@@ -868,8 +889,8 @@ async function boot() {
   ui.load(0);
   const p = PLACES[0]; world.setRegion(p.lat, p.lon); world.loadTile(Math.floor(world.ox), Math.floor(world.oy)); setSky(5.1, 0); stage.env.update(scene, 5.1); stage.early(scene, cam, CITYMATS);
   await Promise.all([stage.load(v => ui.load(v * 0.3)), document.fonts?.load('700 20px "Gothic A1"', "가").catch(() => {})]);
-  phen.folk = folk; phen.crowd.make = (i, k) => new Stand(i, k); onFolk(async (o, d) => { renderer.initTexture(d.hard.map); await renderer.compileAsync(o, cam, scene); });
-  body.load(); warmPeople(); const saved0 = load(); if (saved0?.fin != null) readyCrowd();
+  Folk.fx = folkFx; phen.folk = folk; phen.crowd.make = (i, k) => new Stand(i, k); onFolk(async (o, d) => { renderer.initTexture(d.hard.map); await renderer.compileAsync(o, cam, scene); });
+  body.load(); setTimeout(() => { phys.load(); self.load(async (o, d) => { renderer.initTexture(d.hard.map); await renderer.compileAsync(o, cam, scene); }).catch(e => console.warn(e)); }, 300); warmPeople(); const saved0 = load(); if (saved0?.fin != null) readyCrowd();
   await Promise.race([waitWorld(12000), wait(12000)]); const bar = setInterval(() => ui.load(0.35 + stage.built * 0.6), 120);
   const r = world.startPoint(0, 0); if (r) { me.x = r.x; me.z = r.z; titleYaw = r.yaw; phen.anchor = {}; }
   cam.position.set(me.x, 1.6, me.z); setSky(5.1, 0); stage.env.update(scene, 5.1); await stage.warm(scene, cam, THINGS.map(thing));
@@ -891,4 +912,4 @@ boot.done = new Promise(r => { const t = setInterval(() => ready && (clearInterv
 boot();
 
 // 자동 시험에서 쓰는 통로
-window.__game = { body, puffs, use, ITEMS, get drunk() { return drunk; }, set drunk(v) { drunk = v; }, get nowCar() { return car; }, tale, getIn, getOut, radio, get car() { return car; }, get driving() { return driving; }, get digging() { return digging; }, get talking() { return !!talk; }, set panelOff(v) { void v; close(); }, sound, cam, stage, scene, K, U, me, world, phen, ui, keys, step, get S() { return S; }, get mode() { return mode; }, get room() { return room; }, get target() { return target; }, interact, enter, leave, shoot, begin, PLACES, renderer, setHour(h, d) { S.hour = h; if (d != null) S.day = d; } };
+window.__game = { body, puffs, phys, self, skids, kick, throwIt, use, ITEMS, get drunk() { return drunk; }, set drunk(v) { drunk = v; }, get nowCar() { return car; }, tale, getIn, getOut, radio, get car() { return car; }, get driving() { return driving; }, get digging() { return digging; }, get talking() { return !!talk; }, set panelOff(v) { void v; close(); }, sound, cam, stage, scene, K, U, me, world, phen, ui, keys, step, get S() { return S; }, get mode() { return mode; }, get room() { return room; }, get target() { return target; }, interact, enter, leave, shoot, begin, PLACES, renderer, setHour(h, d) { S.hour = h; if (d != null) S.day = d; } };

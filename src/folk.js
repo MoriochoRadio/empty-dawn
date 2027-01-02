@@ -10,7 +10,7 @@ export const whoId = who => Object.keys(WHO).find(k => who.includes(WHO[k].key))
 export class Folk extends THREE.Group {
   constructor(who) {
     super(); this.who = who || ""; this.doll = null; this.until = 0; this.idle = 0; this.seated = false; this.gaze = null; all.add(this); if (!who) return; const id = whoId(who), plain = () => this.add(personMesh(who));
-    if (!id) plain(); else this.ready = fetchDoll(id).then(async d => { const o = new Doll(d, WHO[id]); await prep(o, d); if (this.seated) o.pose({ ...o.o, sit: true, arms: ["lap", "lap"] }); this.doll = o; this.add(o); }).catch(e => { console.warn(e); plain(); });
+    if (!id) plain(); else this.ready = fetchDoll(id).then(async d => { const o = new Doll(d, WHO[id]); await prep(o, d); if (this.seated) o.pose({ ...o.o, sit: true, arms: ["lap", "lap"] }); this.doll = o; this.add(o); Folk.wire(o); }).catch(e => { console.warn(e); plain(); });
   }
   /** 차 옆자리에 앉힌다 */
   sit() { this.seated = true; const d = this.doll; if (d) d.pose({ ...d.o, sit: true, arms: ["lap", "lap"] }); }
@@ -18,9 +18,14 @@ export class Folk extends THREE.Group {
   talk(text) { const d = this.doll; if (!d) return; d.talking = text ? 1 : 0; d.gest = !this.seated; this.until = text ? 0.35 + text.replace(/[\s.,?!]/g, "").length * 0.13 : 0; if (text) d.nod = /[.!]$/.test(text) && Math.random() < 0.5 ? 1 : 0; d.mood = /\?$/.test(text || "") ? { wow: 0.14 } : null; }
   /** 얼굴 자리 */
   eyes(out = V) { const d = this.doll; if (d) return d.b.C_Head.getWorldPosition(out).add(Folk.up); this.getWorldPosition(out); out.y += 1.45; return out; }
+  /** 몸짓에서 나오는 연기와 소리를 바깥에 알린다 */
+  static wire(o) { o.onact = (n, d) => { if (!Folk.fx) return; const near = d.getWorldPosition(W).distanceTo(Folk.cam || W) < 16; if (!near) return; const a = n === "ember" ? d.prop.userData.tip : d.b.C_Head; if (!a) return; a.getWorldPosition(V); const f = W.set(0, 0, 1).transformDirection(d.matrixWorld); if (n === "smoke") V.addScaledVector(f, 0.13); Folk.fx(n, V.clone(), f.clone()); }; }
+  /** 손을 흔들면 가까운 사람이 마주 흔든다 */
+  static greet(me) { for (const f of all) { const d = f.doll; if (!d || f.seated || d.sit) continue; f.getWorldPosition(V); if (Math.hypot(V.x - me.x, V.z - me.z) < 14) setTimeout(() => { d.it = 0; d.iv = 0; d.greet = 1; d.mood = { joy: 0.35 }; setTimeout(() => (d.mood = null), 2600); }, 350 + Math.random() * 700); } }
   static up = new THREE.Vector3(0, 0.07, 0);
   static of(list, who) { const id = who && whoId(who); return id && list.find(m => m?.doll && whoId(m.who) === id); }
   static tick(dt, cam, look) {
+    Folk.cam = cam.position;
     for (const f of all) {
       let r = f; while (r.parent) r = r.parent; const d = f.doll; if (!r.isScene) { if ((d || f.far) && (f.idle += dt) > 8) { d?.traverse(q => q.skeleton?.dispose()); all.delete(f); } continue; } f.idle = 0; if (!d) continue;
       if (f.until > 0 && (f.until -= dt) <= 0) d.talking = 0; f.getWorldPosition(V); const far = V.distanceTo(cam.position); if (far > 60) continue; if (f.gaze && !(f.until > 0)) { f.eyes(V); W.copy(f.gaze).sub(V).normalize().multiplyScalar(4).add(V); d.update(dt, W); } else d.update(dt, look && far < 9 ? cam.position : null);
@@ -56,7 +61,7 @@ export class Stand extends Folk {
   /** 가까워지면 살아 있는 모델로 바꾼다. 바꿨으면 true */
   near(d) {
     const r = ready.get(this.kind); if (!r) return false;
-    if (!this.doll && d < 8.5) { const o = (this.doll = new Doll(r.d, { ...conf(this.kind), size: this.size })); o.pitch = LOOK; this.add(o); this.far.visible = false; return true; }
+    if (!this.doll && d < 8.5) { const o = (this.doll = new Doll(r.d, { ...conf(this.kind), size: this.size })); o.pitch = LOOK; o.o.idle = null; this.add(o); this.far.visible = false; return true; }
     if (this.doll && d > 11) { this.doll.traverse(q => q.skeleton?.dispose()); this.remove(this.doll); this.doll = null; this.far.visible = true; } return false;
   }
 }
