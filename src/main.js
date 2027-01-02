@@ -9,6 +9,7 @@ import { U } from "./materials.js";
 import { makeSky, setSky, clock } from "./sky.js";
 import { makeInterior, decorate } from "./interior.js";
 import { Phenomena, catMesh, warmPeople } from "./phenomena.js";
+import { Walk } from "./walk.js";
 import { Folk, Stand, folk, onFolk, warmTown } from "./folk.js";
 import { pictureOf, hasThing, thing, THINGS } from "./kit/things.js";
 import { ITEMS, lootTable } from "./items.js";
@@ -749,19 +750,22 @@ function stats(dt) {
   if (m < 20) tip("low", S.warm === m ? "몸이 식고 있습니다. 불 켜진 건물에 들어가면 따뜻해집니다." : S.full === m ? "배가 고픕니다. 편의점 불빛을 찾아보세요." : "졸립니다. 건물 안에서 누울 곳을 찾아보세요.");
 }
 
+/** 다른 사람의 발소리 */
+function stepBy(p) { const d = Math.hypot(p.x - me.x, p.z - me.z); if (d < 16 && mode === "street") sound.burst(300 + Math.random() * 90, 0.07, 0.11 * (1 - d / 16) ** 2, "lowpass", 1.1); }
 function people(dt, t) {
   if (!npc && S.day + S.hour / 24 > 0.27) {
     const spots = [];
     for (const c of world.cellsNear(me.x, me.z, 150)) for (const a of c.act) if (a.kind === "stop") spots.push(a);
     const s = spots.map(a => ({ a, d: Math.hypot(a.x - me.x, a.z - me.z) })).filter(q => q.d > 45 && q.d < 190).sort((a, b) => a.d - b.d)[0];
     const r = s ? { x: s.a.x + s.a.nx * 0.95 + s.a.ux * 0.9, z: s.a.z + s.a.nz * 0.95 + s.a.uz * 0.9 } : world.roadPoint(me.x, me.z, 60, 150, 0.4);
-    if (r) { const def = NPCS[S.npc % NPCS.length]; const mesh = folk(def.who); mesh.position.set(r.x, 0.05, r.z); scene.add(mesh); npc = { def, mesh, done: false }; }
+    if (r) { const def = NPCS[S.npc % NPCS.length]; const mesh = folk(def.who); mesh.position.set(r.x, 0.05, r.z); scene.add(mesh); npc = { def, mesh, done: false, walk: new Walk(mesh, world, { foot: stepBy }) }; }
   }
   if (npc) {
     const p = npc.mesh.position, d = Math.hypot(p.x - me.x, p.z - me.z);
-    if (d < 9) { const w = Math.atan2(me.x - p.x, me.z - p.z); let k = w - npc.mesh.rotation.y; k = Math.atan2(Math.sin(k), Math.cos(k)); npc.mesh.rotation.y += k * Math.min(1, dt * 2); }
+    const going = npc.walk.update(dt, !!talk || (d < 7 && !npc.walk.gone)); if (npc.done && !talk && !npc.walk.gone && (npc.bye = (npc.bye ?? 5) - dt) < 0) { npc.bye = 8; npc.walk.leave(me); }
+    if (!going && d < 9) { const w = Math.atan2(me.x - p.x, me.z - p.z); let k = w - npc.mesh.rotation.y; k = Math.atan2(Math.sin(k), Math.cos(k)); npc.mesh.rotation.y += k * Math.min(1, dt * 2); }
     npc.mesh.scale.y = 1 + Math.sin(t * 1.4) * 0.006;
-    if (d > 240 || (npc.done && d > 70)) { scene.remove(npc.mesh); npc = null; }
+    if (d > 240 || (npc.done && d > 55)) { scene.remove(npc.mesh); npc = null; }
   }
   const g = phen.cat;
   if (!cat) { const r = world.roadPoint(me.x, me.z, 25, 110, 0.35); if (r) { cat = { shown: true }; g.position.set(r.x - r.uz * (r.w / 2 - 0.3), 0.06, r.z + r.ux * (r.w / 2 - 0.3)); g.visible = true; } }
@@ -849,7 +853,7 @@ function hand(dt) {
   if (!(driving ? car.beam() : body.beam(cam, body.light && mode !== "busy"))) K.uBeamK.value.x = 0; vices(dt); puffs.update(dt, T, cam);
   const dl = body.air ? body.y : 0; if (driving && !car.far && car.cab) { if (self.g.parent !== car.cab.g) car.cab.g.add(self.g); self.g.rotation.set(0, Math.PI, 0); } else if (self.g.parent !== view) view.add(self.g);
   self.update(dt, T, { x: me.x, y: dl, z: me.z, yaw: me.yaw, pitch: me.pitch, vx: me.vx, vz: me.vz, bob: me.bob, low: body.low, air: body.air, sit: driving, show: (mode === "street" || mode === "room") && !me.bike && !(driving && car.far) && !cam.userData.bare }); if (driving && !car.far) self.g.position.set(0, -car.cab.seat.ey + 0.02, 0.1);
-  K.uCab.value = driving && !car.far ? 0.03 + 0.11 * U.uNight.value : 0; if (driving) tyres(dt);
+  K.uCab.value = driving && !car.far ? (0.04 + 0.34 * U.uNight.value) * (car.type === "truck" ? 1.5 : 1) : 0; if (driving) tyres(dt);
   const ph = phys.held, lk = MV.set(0, -0.1, -1).applyQuaternion(cam.quaternion); body.carry = !!ph; if (ph && (driving || me.bike || room || (body.act && body.act.name !== "pick") || body.smoking)) phys.drop(); phys.update(dt, { x: me.x, y: dl, z: me.z, yaw: me.yaw, walk: mode === "street" && !me.bike, driving, car, hx: cam.position.x + lk.x * 0.62, hy: Math.max(0.35, cam.position.y - 0.36 + lk.y * 0.4), hz: cam.position.z + lk.z * 0.62 }); if (phys.hitCar > 2 && driving) car.shake = Math.max(car.shake, Math.min(0.5, phys.hitCar / 60));
   if ((navT -= dt) < 0) { navT = 0.3; const g = mode === "street" ? tale.goal() : null; navTo = g && !g.none ? g : null; }
   if (!navTo || mode !== "street" || shooting || panel || talk) ui.mark(null); else { const d = Math.hypot(navTo.x - me.x, navTo.z - me.z); if (d < 5) ui.mark(null); else { P3.set(navTo.x, Math.min(9, 1.9 + d * 0.016), navTo.z); cam.updateMatrixWorld(); P3.project(cam); let x = P3.x, y = P3.y, edge = false; if (P3.z > 1) { x = -x; y = -1; const k = Math.max(Math.abs(x), 0.001); x = (x / k) * Math.max(Math.abs(x), 0.93); } if (Math.abs(x) > 0.93 || y < -0.8 || y > 0.86) { edge = true; x = clamp(x, -0.93, 0.93); y = clamp(y, -0.2, 0.5); } ui.mark({ x: x / 2 + 0.5, y: 0.5 - y / 2, d, edge }); } }
@@ -872,11 +876,12 @@ function draw() {
 
 /** 초점, 움직임 번짐, 공기의 짙기를 그때그때 고른다 */
 const LD = new THREE.Vector3(); let lensT = 0;
+const rigM = new THREE.Matrix4();
 function lens(L, inside) {
   const dt = Math.min(0.1, T - lensT), k = Math.min(1, dt * 4); lensT = T; let dof = 0, focus = L.focus, near = 0;
   if (facing && !driving) { dof = 11; focus = Math.hypot(facing.eyes().x - cam.position.x, facing.eyes().z - cam.position.z); near = 0.4; } else if (shooting) { dof = 5; focus = 6; }
   L.dof += (dof - L.dof) * k; if (dof) L.focus += (focus - L.focus) * (L.dof < 1 ? 1 : k); L.near = near;
-  L.blur = mode === "title" || opts.gfx === "low" ? 0 : driving ? (car.far ? 0 : 0.85) : 0.4; L.nearCut = driving ? 2.7 : 0.9;
+  L.blur = mode === "title" || opts.gfx === "low" ? 0 : driving ? (car.far ? 0 : 0.85) : 0.4; L.nearCut = driving ? 2.7 : 0.9; L.rig = driving && !car.far ? rigM.makeRotationY(car.h).setPosition(car.x, 0, car.z) : null;
   L.air = inside ? (room.haze ? 0.02 : 0.008) : 0.02 + 0.012 * U.uNight.value;
 }
 let titleYaw = 0, ready = false;

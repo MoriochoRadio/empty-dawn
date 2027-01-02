@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { folk } from "./folk.js";
+import { Walk } from "./walk.js";
 import { thing } from "./kit/things.js";
 import { PLACES } from "./story.js";
 import { hash } from "./util.js";
@@ -105,12 +106,12 @@ export class Tale {
   /* ---------- 매 화면 ---------- */
   update(dt, T) {
     const { me, world: w, ui } = this.g, st = this.step, car = this.g.car(), driving = this.g.driving(); this.t -= dt;
-    if (this.actor) { const m = this.actor.mesh, dx = me.x - m.position.x, dz = me.z - m.position.z; if (!this.rider && Math.hypot(dx, dz) < 9) { let k = Math.atan2(dx, dz) - m.rotation.y; k = Math.atan2(Math.sin(k), Math.cos(k)); m.rotation.y += k * Math.min(1, dt * 2); } if (!this.rider) m.scale.y = 1 + Math.sin(T * 1.4) * 0.006; }
+    if (this.actor) { const m = this.actor.mesh, dx = me.x - m.position.x, dz = me.z - m.position.z, going = !this.rider && this.actor.walk?.update(dt, this.g.busy() || Math.hypot(dx, dz) < 8); if (!going && !this.rider && Math.hypot(dx, dz) < 9) { let k = Math.atan2(dx, dz) - m.rotation.y; k = Math.atan2(Math.sin(k), Math.cos(k)); m.rotation.y += k * Math.min(1, dt * 2); } if (!this.rider) m.scale.y = 1 + Math.sin(T * 1.4) * 0.006; }
     if (this.t > 0) return; this.t = 0.3; const at = this.goal();
     if (st) {
       if (st.go) { const p = PLACES.find(q => q.id === st.go), a = w.fromLonLat(p.lon, p.lat); if (Math.hypot(a.x - me.x, a.z - me.z) < 2600) return this.next(); }
       if (st.car && driving) return this.next();
-      const who = st.talk || (st.ride && !this.q.ride && st.ride) || (st.photo?.who && { who: st.photo.who, at: st.photo.at }); if (who) { const p = this.spot(who, "curb"), near = Math.hypot(p.x - me.x, p.z - me.z) < 170; if (!p.loose && near && this.open(who)) { if (!this.actor) { const mesh = folk(who.who); mesh.position.set(p.x, 0.05, p.z); mesh.rotation.y = p.yaw; this.g.scene.add(mesh); this.actor = { mesh, who: who.who }; } } else if (this.actor && !near) this.drop(); }
+      const who = st.talk || (st.ride && !this.q.ride && st.ride) || (st.photo?.who && { who: st.photo.who, at: st.photo.at }); if (who) { const p = this.spot(who, "curb"), near = Math.hypot(p.x - me.x, p.z - me.z) < 170; if (!p.loose && near && this.open(who)) { if (!this.actor) { const mesh = folk(who.who); mesh.position.set(p.x, 0.05, p.z); mesh.rotation.y = p.yaw; this.g.scene.add(mesh); this.actor = { mesh, who: who.who, walk: st.talk && !st.talk.end ? new Walk(mesh, w, { range: 5, pace: 0.95 }) : null }; } } else if (this.actor && !near) this.drop(); }
       if (st.ride && this.q.ride && car && driving) { const d = Math.hypot(at.x - me.x, at.z - me.z); if (!this.rider) this.seat(); if (d < 26 && Math.abs(car.v) < 0.8) this.arrive(st.ride); }
     }
     const q = this.q.side; if (q) { const D = SIDE[q.who], p = q.at[q.n]; if (q.who === "경비원" && p) { const a = w.fromLonLat(...p); if (Math.hypot(a.x - me.x, a.z - me.z) < 5) this.tick(); } void D; }

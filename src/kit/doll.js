@@ -23,6 +23,7 @@ Object.assign(ARM, {
 /** 손이 닿아야 하는 자리. 머리뼈에서 [바깥, 위, 앞] 으로 잰 손목 자리, 손가락이 뻗는 쪽, 손바닥이 향하는 쪽, 팔꿈치가 처지는 쪽(모두 몸 안쪽이 +x) */
 const REACH = {
   cig: [[-0.108, -0.065, 0.135], [0.72, 0.68, -0.08], [0.2, -0.05, -1], [-0.55, -1, 0.1]],
+  hi: [[-0.27, 0.0, 0.13], [0.06, 1, 0.1], [0.12, 0.05, 1], [-0.5, -1, -0.15]],
   cup: [[-0.125, -0.3, 0.2], [0.78, 0.12, 0.5], [0.6, 0, -0.8], [-0.5, -1, -0.2]], lip: [[-0.085, -0.055, 0.17], [0.95, 0.2, -0.1], [0.1, -0.12, -1], [-0.6, -1, 0.1]], sip: [[-0.085, -0.012, 0.172], [0.95, 0.2, -0.1], [0.1, -0.6, -0.8], [-0.8, -0.8, 0.1]],
   phone: [[-0.075, -0.275, 0.2], [0.3, 0.72, 0.5], [0.12, 0.5, -0.85], [-0.5, -1, -0.3]], read: [[-0.13, -0.27, 0.19], [0.28, 0.66, 0.62], [0.35, 0.55, -0.75], [-0.6, -1, -0.2]],
 };
@@ -40,10 +41,11 @@ const IDLE = {
   back: { end: 8, k: [[0, null, null, 0], [3, null, null, 0], [3.8, null, "back", -0.12], [4.1, null, "low", -0.12], [4.4, null, "back", -0.12], [4.7, null, "low", -0.12], [5.0, null, "back", -0.12], [6, null, null, 0], [8, null, null, 0]], ev: [] },
   hop: { end: 6, k: [[0, null, null, 0], [3, null, null, 0], [3.2, "kick", "kick", 0], [4.6, "kick", "kick", 0], [5, null, null, 0], [6, null, null, 0]], ev: [], hop: [3.1, 4.7] },
 };
-const WAVE_L = { end: 2.2, k: [[0, null, null, 0], [0.45, "wave", null, 0], [1.75, "wave", null, 0], [2.2, null, null, 0]], ev: [], wave: 1 };
-const WAVE = { end: 2.2, k: [[0, null, null, 0], [0.45, null, "wave", 0], [1.75, null, "wave", 0], [2.2, null, null, 0]], ev: [], wave: 1 };
+const WAVE_L = { end: 2.2, k: [[0, null, null, 0], [0.5, "hi", null, 0], [1.75, "hi", null, 0], [2.2, null, null, 0]], ev: [], wave: 1 };
+const WAVE = { end: 2.2, k: [[0, null, null, 0], [0.5, null, "hi", 0], [1.75, null, "hi", 0], [2.2, null, null, 0]], ev: [], wave: 1 };
 /** 손에 드는 소품. 손목 뼈 자리에서 손가락은 -x(오른손), 손바닥은 -y */
 import { propFor } from "./props.js";
+const Q3 = new THREE.Quaternion(), Q4 = new THREE.Quaternion();
 const PROP = { cig: () => propFor("cig"), cup: () => propFor("cup"), letter: () => propFor("letter"), phone: () => propFor("phone") };
 const CURL = { down: 0.28, front: 0.5, pocket: 0.5, hold: 0.95, hip: 0.7, strap: 1.1, lap: 0.35, chin: 0.9 };
 export function dollGeo(meta, buf, o0) {
@@ -118,20 +120,21 @@ export class Doll extends THREE.Group {
   }
   /** 혼자 하는 몸짓. 말을 하거나 앉아 있으면 쉰다 */
   gesture(dt, t) {
-    let A = this.greet ? (this.prop ? WAVE_L : WAVE) : IDLE[this.o.idle]; if (!A || this.sit || this.gait) return; if (A.prop && !this.prop) this.give(A.prop); this.it = (this.it ?? Math.random() * A.end) + dt; if (this.talking && !this.greet) this.hush = 1.2; else this.hush = Math.max(0, (this.hush || 0) - dt); if (this.it > A.end) { this.it %= A.end; this.iv = 0; if (this.greet) { this.greet = 0; A = IDLE[this.o.idle]; if (!A) return; } }
-    let i = 0; while (i < A.k.length - 2 && this.it > A.k[i + 1][0]) i++; const a = A.k[i], b = A.k[i + 1], q0 = cl((this.it - a[0]) / (b[0] - a[0]), 0, 1), q = q0 * q0 * (3 - 2 * q0), W = (this.iw = (this.iw ?? 0) + ((this.hush && !this.greet ? 0 : 1) - (this.iw ?? 0)) * Math.min(1, dt * 4));
-    for (const [s, c, k] of [["L", 1, 1], ["R", 2, -1]]) { if (!a[c] && !b[c]) continue; for (const j of ["UpperArm", "LowerArm", "Hand"]) { const r = this.base[`${s}_${j}`], e = (n, to) => (REACH[n] ? to.copy(this.solve(n, s)[j]) : to.setFromEuler(n ? E.set(ARM[n][j][0], ARM[n][j][1] * k, ARM[n][j][2] * k) : E.set(...r))), o = this.b[`${s}_${j}`]; e(a[c], Q); e(b[c], Q2); Q.slerp(Q2, q); if (A.wave && j === "LowerArm") { Q2.setFromEuler(E.set(0, 0, Math.sin(this.it * 11) * 0.28 * k)); Q.multiply(Q2); } o.quaternion.slerp(Q, W); } if (A.prop && c === 2) for (const f of ["Index", "Middle", "Ring", "Little"]) for (const z of [1, 2, 3]) this.rot(`${s}_${f}${z}`, 0, 0, -k * (A.prop === "cig" ? (f === "Index" || f === "Middle" ? 0.25 : 0.9) : A.prop === "letter" ? 0.5 : 0.8)); }
+    let A = this.greet ? (this.prop ? WAVE_L : WAVE) : IDLE[this.o.idle]; if (!A || this.sit) return; if (A.prop && !this.prop) this.give(A.prop); this.it = (this.it ?? Math.random() * A.end) + dt; if (this.talking && !this.greet) this.hush = 1.2; else this.hush = Math.max(0, (this.hush || 0) - dt); if (this.it > A.end) { this.it %= A.end; this.iv = 0; if (this.greet) { this.greet = 0; A = IDLE[this.o.idle]; if (!A) return; } }
+    let i = 0; while (i < A.k.length - 2 && this.it > A.k[i + 1][0]) i++; const a = A.k[i], b = A.k[i + 1], q0 = cl((this.it - a[0]) / (b[0] - a[0]), 0, 1), q = q0 * q0 * (3 - 2 * q0), W = (this.iw = (this.iw ?? 0) + (((this.hush || this.gait) && !this.greet ? 0 : 1) - (this.iw ?? 0)) * Math.min(1, dt * 4));
+    for (const [s, c, k] of [["L", 1, 1], ["R", 2, -1]]) { if (!a[c] && !b[c]) continue; for (const j of ["UpperArm", "LowerArm", "Hand"]) { const r = this.base[`${s}_${j}`], e = (n, to) => (REACH[n] ? to.copy(this.solve(n, s)[j]) : to.setFromEuler(n ? E.set(ARM[n][j][0], ARM[n][j][1] * k, ARM[n][j][2] * k) : E.set(...r))), o = this.b[`${s}_${j}`]; e(a[c], Q); e(b[c], Q2); Q.slerp(Q2, q); if (A.wave && j !== "UpperArm") { Q2.setFromEuler(E.set(0, Math.sin(this.it * 10 - (j === "Hand" ? 0.7 : 0)) * (j === "Hand" ? 0.1 : 0.24) * k * Math.min(1, q + (i === 1 ? 1 : 0)), 0)); Q.multiply(Q2); } o.quaternion.slerp(Q, W); } if (A.prop && c === 2) for (const f of ["Index", "Middle", "Ring", "Little"]) for (const z of [1, 2, 3]) this.rot(`${s}_${f}${z}`, 0, 0, -k * (A.prop === "cig" ? (f === "Index" || f === "Middle" ? 0.25 : 0.9) : A.prop === "letter" ? 0.5 : 0.8)); }
     const n = (a[3] + (b[3] - a[3]) * q) * W; this.b.C_Head.rotateX(n * 0.7); this.b.C_Neck.rotateX(n * 0.3); if (A.hop) { const [u, v] = A.hop; this.inner.position.y = this.it > u && this.it < v ? Math.abs(Math.sin((this.it - u) * 5.9)) * 0.12 * W : 0; }
     while (A.ev && (this.iv || 0) < A.ev.length && this.it >= A.ev[this.iv || 0][0]) { const e = A.ev[this.iv || 0]; this.iv = (this.iv || 0) + 1; if (this.it - e[0] < 0.3 && W > 0.6) this.onact?.(e[1], this); } if (A.prop === "cig" && this.prop) { const d = this.it > 1.2 && this.it < 2.6; this.prop.userData.set?.(0.75, d ? 0.9 : 0.2, 0.3); if ((this.em = (this.em || 0) - dt) < 0) { this.em = 0.12; this.onact?.("ember", this); } }
   }
   /** 걷고 뛰는 몸. g: {ph 걸음 각, k 세기 0~1, run 0~1, back, low 앉기, air} */
   stride(g) {
-    const A = (0.42 + 0.26 * g.run) * g.k, dir = g.back ? -1 : 1; let hip = 0; for (const [s, o] of [["L", 0], ["R", Math.PI]]) {
+    const keep = g.real ? this.iw || 0 : 0, A = g.real ? 0.4 * Math.max(0.3, g.k) * Math.min(1, g.k * 3) : (0.42 + 0.26 * g.run) * g.k, dir = g.back ? -1 : 1; let hip = 0; for (const [s, o] of [["L", 0], ["R", Math.PI]]) {
       const a = (g.ph + o) * dir, th = Math.cos(a) * A, sw = Math.max(0, -Math.sin(a) * dir) ** 1.2, kn = (0.1 + (0.85 + 0.75 * g.run) * sw) * g.k + 0.05, b = this.base[`${s}_UpperLeg`] || [0, 0, 0], L = g.low, u = g.air;
       this.rot(`${s}_UpperLeg`, -th * (1 - L * 0.5) - 0.12 * g.k - g.run * 0.16 * g.k - L * 1.75 - u * 0.35, b[1], b[2]); this.rot(`${s}_LowerLeg`, kn * (1 - L * 0.4) + L * 2.2 + u * 0.8, 0, 0); this.rot(`${s}_Foot`, (th * 0.55 - kn * 0.35) * (1 - L) - L * 0.5 + u * 0.4, 0, 0);
-      const q = this.base[`${s}_UpperArm`], e = this.base[`${s}_LowerArm`], k = s === "L" ? 1 : -1; if (q && !g.still) { this.rot(`${s}_UpperArm`, q[0], q[1] + Math.cos(a) * 0.5 * A * k * 1.5, q[2]); this.rot(`${s}_LowerArm`, e[0], e[1] - g.run * 1.1 * g.k * k, e[2]); } hip = Math.max(hip, Math.abs(Math.sin(a)));
+      const q = this.base[`${s}_UpperArm`], e = this.base[`${s}_LowerArm`], k = s === "L" ? 1 : -1; if (q && !g.still) { const ua = this.b[`${s}_UpperArm`].quaternion, l1 = this.b[`${s}_LowerArm`].quaternion; if (keep > 0.02) { Q3.copy(ua); Q4.copy(l1); } this.rot(`${s}_UpperArm`, q[0], q[1] + Math.cos(a) * 0.5 * A * k * 1.5, q[2]); this.rot(`${s}_LowerArm`, e[0], e[1] - (g.run * 1.1 * g.k + (g.real ? 0.22 * g.k * (1 + Math.cos(a) * 0.5) : 0)) * k, e[2]); if (keep > 0.02) { ua.slerp(Q3, keep); l1.slerp(Q4, keep); } } hip = Math.max(hip, Math.abs(Math.sin(a)));
     }
-    this.inner.position.y = -0.03 * g.k * (1 - hip) - g.low * 0.52; if (g.run) { const q = this.b.C_Spine; q.rotateX(0.14 * g.run * g.k); }
+    this.inner.position.y = -0.03 * g.k * (1 - hip) - g.low * 0.52;
+    if (g.real) { const c = Math.cos(g.ph), sn = Math.sin(g.ph); this.inner.position.y = -0.85 * (1 - Math.cos(A * Math.abs(c))) + 0.004; this.b.C_Hips.rotateY(-c * 0.11 * g.k); this.b.C_Hips.rotateZ(sn * 0.03 * g.k); this.b.C_Spine.rotateY(c * 0.1 * g.k); this.b.C_Chest.rotateY(c * 0.1 * g.k); this.b.C_Spine.rotateX(0.03 * g.k); this.b.C_Neck.rotateY(-c * 0.08 * g.k); } if (g.run) { const q = this.b.C_Spine; q.rotateX(0.14 * g.run * g.k); }
   }
   /** 머리카락 끝을 진자처럼 흔든다 */
   hair(dt, t) {

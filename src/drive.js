@@ -85,8 +85,8 @@ export class Car {
         else if (this.still > 0.18 && o.swap <= 0 && Math.abs(h.a - REST[q]) > 0.6) { h.swap = 1; h.from = h.a; h.to = REST[q]; } // 다 감은 채로 있으면 편한 자리로 고쳐 쥔다
         else if (out) h.a = clamp(h.a, lo - 0.35, hi + 0.35); }
       h.l.set(lift > 0.3 ? "hold" : "wheel"); const a = h.a, r = c.r; P.set(Math.cos(a) * r, Math.sin(a) * r, 0).applyMatrix4(c.tilt.matrix); X.set(Math.sin(a), -Math.cos(a), 0).transformDirection(c.tilt.matrix);
-      SHO.set(q * 0.2, -0.27, 0.1); Z.copy(SHO).sub(P).normalize().multiplyScalar(0.8).add(N.clone().multiplyScalar(0.5)).add(Y.set(Math.cos(a), Math.sin(a), 0).transformDirection(c.tilt.matrix).multiplyScalar(0.34)); Z.addScaledVector(X, -Z.dot(X)).normalize(); Y.crossVectors(Z, X); MM.makeBasis(X, Y, Z); h.l.hand.quaternion.setFromRotationMatrix(MM);
-      h.l.hand.position.copy(P).addScaledVector(Y, 0.0285).addScaledVector(Z, 0.1).addScaledVector(N, lift * 0.055); h.l.solve(SHO, POL.set(q * 0.55, -1, 0.1));
+      const top = clamp((Math.sin(a) - 0.3) / 0.55, 0, 1); SHO.set(q * 0.2, -0.27 - 0.13 * top, 0.1 + 0.03 * top); Z.copy(SHO).sub(P).normalize().multiplyScalar(0.8 + 0.15 * top).add(N.clone().multiplyScalar(0.5 - 0.2 * top)).add(Y.set(Math.cos(a), Math.sin(a), 0).transformDirection(c.tilt.matrix).multiplyScalar(0.34)); Z.addScaledVector(X, -Z.dot(X)).normalize(); Y.crossVectors(Z, X); MM.makeBasis(X, Y, Z); h.l.hand.quaternion.setFromRotationMatrix(MM);
+      h.l.hand.position.copy(P).addScaledVector(Y, 0.0285).addScaledVector(Z, 0.1).addScaledVector(N, lift * 0.055); h.l.solve(SHO, POL.set(q * (0.55 + 0.25 * top), -1, 0.1), 0.42 + 0.5 * top);
     }
   }
   /** 옆자리에 태운다. 없으면 null */

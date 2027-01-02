@@ -7,6 +7,7 @@ const vs = "varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);
 const pass = (u, fs, o) => new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: u, vertexShader: vs, fragmentShader: `varying vec2 v;\n${fs}`, depthTest: false, depthWrite: false, toneMapped: false, ...o }));
 const V = v => ({ value: v }), ONE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); ONE.needsUpdate = true;
 
+const TM = new THREE.Matrix4(), halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 /** 그린 화면을 마무리한다: 틈새 그늘, 맞닿은 그림자, 안개 속 빛줄기, 초점, 움직임 번짐, 눈의 밝기 적응, 빛 번짐, 필름 색. */
 export class Post {
   constructor(renderer) {
@@ -68,6 +69,20 @@ void main(){float c=z(v),w=0.;vec3 s=vec3(0.);for(int i=-4;i<=4;i++){vec2 u=v+uD
     this.qM = pass(this.uM, `${depth}uniform sampler2D tC;uniform mat4 uPrev,uInv;uniform float uK,uNear;
 void main(){vec3 c=texture2D(tC,v).rgb;float d=texture2D(tD,v).r;vec3 p=at(v);if(-p.z<uNear){gl_FragColor=vec4(c,1.);return;}vec4 w=uInv*vec4(v*2.-1.,d*2.-1.,1.);vec4 o=uPrev*vec4(w.xyz/w.w,1.);vec2 m=(v-(o.xy/o.w*.5+.5))*uK;float l=length(m);m*=min(1.,.035/max(l,1e-5));if(l<.0008){gl_FragColor=vec4(c,1.);return;}
  float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),n=1.;for(int i=0;i<8;i++){vec2 u=v+m*((float(i)+j)/8.-.5);if(-at(u).z<uNear)continue;c+=min(texture2D(tC,u).rgb,vec3(12.));n+=1.;}gl_FragColor=vec4(c/n,1.);}`);
+    // 시간 누적 안티에일리어싱: 매 화면 반 픽셀씩 흔들어 그린 것을 겹친다
+    this.past = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, half)); this.pastN = 0; this.hasPast = false; this.tick = 0; this.rig = new THREE.Matrix4(); this.hasRig = false;
+    this.uA = { ...P, tC: V(null), tH: V(null), uPrev: V(new THREE.Matrix4()), uInv: V(new THREE.Matrix4()), uNp: V(new THREE.Matrix4()), uNear: V(1), uMix: V(0.1) };
+    this.qA = pass(this.uA, `${depth}uniform sampler2D tC,tH;uniform mat4 uPrev,uInv,uNp;uniform float uNear,uMix;
+vec3 ty(vec3 c){c/=1.+max(c.r,max(c.g,c.b));return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
+vec3 fy(vec3 y){vec3 c=max(vec3(y.x+y.y-y.z,y.x+y.z,y.x-y.y-y.z),0.);return c/max(1.-max(c.r,max(c.g,c.b)),.004);}
+vec3 hist(vec2 u){vec2 s=1./uPx,p=u*s,c=floor(p-.5)+.5,f=p-c,w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f),w=w1+w2,a=(c-1.)*uPx,b=(c+2.)*uPx,m=(c+w2/w)*uPx;
+ vec4 r=vec4(texture2D(tH,vec2(m.x,a.y)).rgb,1.)*(w.x*w0.y)+vec4(texture2D(tH,vec2(a.x,m.y)).rgb,1.)*(w0.x*w.y)+vec4(texture2D(tH,m).rgb,1.)*(w.x*w.y)+vec4(texture2D(tH,vec2(b.x,m.y)).rgb,1.)*(w3.x*w.y)+vec4(texture2D(tH,vec2(m.x,b.y)).rgb,1.)*(w.x*w3.y);return max(r.rgb/r.a,0.);}
+void main(){vec3 c=ty(texture2D(tC,v).rgb),lo=c,hi=c,m1=c,m2=c*c;float d=texture2D(tD,v).r;vec2 q=v;
+ for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){if(x==0&&y==0)continue;vec2 o=v+vec2(float(x),float(y))*uPx;vec3 s=ty(texture2D(tC,o).rgb);lo=min(lo,s);hi=max(hi,s);m1+=s;m2+=s*s;float e=texture2D(tD,o).r;if(e<d){d=e;q=o;}}
+ vec4 k=uI*vec4(q*2.-1.,d*2.-1.,1.);float z=-k.z/k.w;vec4 w=uInv*vec4(q*2.-1.,d*2.-1.,1.);w=vec4(w.xyz/w.w,1.);vec4 o=z<uNear?uNp*w:uPrev*w;vec2 mv=q-(o.xy/o.w*.5+.5),u=v-mv;
+ if(u.x<0.||u.y<0.||u.x>1.||u.y>1.||o.w<=0.){gl_FragColor=vec4(fy(c),1.);return;}
+ m1/=9.;vec3 sd=sqrt(max(m2/9.-m1*m1,0.))*1.3;lo=max(lo,m1-sd);hi=min(hi,m1+sd);vec3 h=ty(hist(u)),ce=(lo+hi)*.5,ex=(hi-lo)*.5+1e-4,dl=h-ce,au=abs(dl/ex);float mm=max(au.x,max(au.y,au.z));if(mm>1.)h=ce+dl/mm;
+ float sp=length(mv/uPx),a=mix(uMix,.2,clamp(sp*.06,0.,1.));gl_FragColor=vec4(fy(mix(h,c,a)),1.);}`);
     this.uF = { ...P, tC: V(null), uFoc: V(3), uAp: V(0), uMax: V(9), uNr: V(0) };
     this.qB = pass(this.uF, `${depth}uniform sampler2D tC;uniform float uFoc,uAp,uMax,uNr;
 float coc(vec2 u){float z=-at(u).z;float c=uAp*(z-uFoc)/max(z,.05);if(c<0.)c*=uNr;else c=max(0.,c-uAp*.06);return clamp(c,-uMax,uMax);}
@@ -89,7 +104,7 @@ vec3 agx(vec3 c){const mat3 A=mat3(.842479,.0423282,.0423756,.0784336,.878468,.0
  float l=dot(c,vec3(.2126,.7152,.0722));c=pow(max(c,0.),vec3(1.22));c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,1.32);return clamp(I*c,0.,1.);}
 void main(){vec2 u=v;if(uHurt>0.){float b=floor(v.y*(18.+30.*h(vec2(uT,3.))));u.x+=(h(vec2(b,floor(uT*24.)))-.5)*.12*uHurt*step(.6,h(vec2(b,uT)));}
  vec2 d=u-.5;if(uDrunk>0.)u+=vec2(sin(uT*1.1+u.y*5.)*.006,cos(uT*.9+u.x*4.)*.005)*uDrunk;
- vec3 c=texture2D(tC,u).rgb;{vec2 o=d*dot(d,d)*(.006+.02*uDrunk);c.r=texture2D(tC,u+o).r;c.b=texture2D(tC,u-o).b;}
+ vec3 c=texture2D(tC,u).rgb;{vec2 o=d*dot(d,d)*(.0028+.02*uDrunk);c.r=texture2D(tC,u+o).r;c.b=texture2D(tC,u-o).b;}
  if(uSharp>0.){vec3 a=texture2D(tC,u+vec2(uPx.x,0.)).rgb,b=texture2D(tC,u-vec2(uPx.x,0.)).rgb,e=texture2D(tC,u+vec2(0.,uPx.y)).rgb,g=texture2D(tC,u-vec2(0.,uPx.y)).rgb;vec3 lo=min(c,min(min(a,b),min(e,g))),hi=max(c,max(max(a,b),max(e,g)));c=clamp(c+(c*4.-a-b-e-g)*uSharp,lo,hi);}
  if(uDrunk>0.){vec2 o=vec2(.011*sin(uT*.8),.004*cos(uT*.63))*uDrunk;c=mix(c,(texture2D(tC,u+o).rgb+texture2D(tC,u-o).rgb)*.5,.55*min(1.,uDrunk));}
  vec2 oc=texture2D(tO,u).rg;float ao=mix(1.,oc.r*oc.g,uAO);float lum=max(c.r,max(c.g,c.b));c*=mix(ao,1.,smoothstep(.8,3.,lum));
@@ -105,11 +120,12 @@ void main(){vec2 u=v;if(uHurt>0.){float b=floor(v.y*(18.+30.*h(vec2(uT,3.))));u.
  gl_FragColor=vec4(c,1.);}`);
   }
   size(w, h) {
-    this.main.setSize(w, h); const a = Math.ceil(w / 2), b = Math.ceil(h / 2); this.ao.setSize(a, b); this.ao2.setSize(a, b); this.vol.setSize(a, b); this.vol2.setSize(a, b); this.work.setSize(w, h); this.work2.setSize(w, h); this.hasPv = false; this.u.uPx.value.set(1 / w, 1 / h); this.f.uAsp.value = w / h;
+    this.main.setSize(w, h); const a = Math.ceil(w / 2), b = Math.ceil(h / 2); this.ao.setSize(a, b); this.ao2.setSize(a, b); this.vol.setSize(a, b); this.vol2.setSize(a, b); this.work.setSize(w, h); this.work2.setSize(w, h); this.past.forEach(p => p.setSize(w, h)); this.hasPast = false; this.hasPv = false; this.u.uPx.value.set(1 / w, 1 / h); this.f.uAsp.value = w / h;
     this.down.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1)))); this.up.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
   }
   render(scene, cam, t) {
     const r = this.r, go = (q, rt) => { r.setRenderTarget(rt); q.render(r); };
+    const pj = cam.projectionMatrix, taa = !this.lite && !this.noTaa, W = this.main.width, H = this.main.height; const PV = (this.pv2 ||= new THREE.Matrix4()).multiplyMatrices(pj, cam.matrixWorldInverse); if (taa) { const i = (this.tick = (this.tick + 1) % 16) + 1; (this.pj0 ||= new THREE.Matrix4()).copy(pj); pj.elements[8] += (halton(i, 2) - 0.5) * 2 / W; pj.elements[9] += (halton(i, 3) - 0.5) * 2 / H; cam.projectionMatrixInverse.copy(pj).invert(); }
     this.u.uP.value.copy(cam.projectionMatrix); this.u.uI.value.copy(cam.projectionMatrixInverse); this.f.uT.value = t % 100;
     r.setRenderTarget(this.main); r.clear(); r.render(scene, cam);
     const ac = r.autoClear; r.autoClear = false;
@@ -119,7 +135,13 @@ void main(){vec2 u=v;if(uHurt>0.){float b=floor(v.y*(18.+30.*h(vec2(uT,3.))));u.
     if (S) { this.u.uLd.value.copy(S.dir).transformDirection(cam.matrixWorldInverse); this.u.uCs.value = S.k; }
     const vol = !this.lite && L.air > 0; this.f.uVol.value = vol ? 1 : 0; if (vol) { const q = this.uV, m = S?.light?.shadow?.map?.depthTexture; q.uM.value.copy(cam.matrixWorld); q.uAir.value = L.air; q.uSon.value = m && S.k > 0.01 ? 1 : 0; q.tS.value = m || null; if (m) { q.uSM.value.copy(S.light.shadow.matrix); q.uSC.value.copy(S.light.color).multiplyScalar(S.light.intensity); q.uSD.value.copy(S.dir); } if (m) { go(this.qV, this.vol); this.vx.material.uniforms.tA.value = this.vol.texture; go(this.vx, this.vol2); this.vy.material.uniforms.tA.value = this.vol2.texture; go(this.vy, this.vol); } else this.f.uVol.value = 0; }
     { const a = this.eye[this.eyeN], b = this.eye[(this.eyeN ^= 1)]; this.uE.tP.value = a.texture; this.uE.uK.value = this.eyed ? 1 - Math.exp(-dt * 1.5) : 1; this.eyed = true; go(this.qE, b); this.f.tE.value = b.texture; this.f.uAd.value = L.adapt; }
-    let cur = this.main; const PV = (this.pv2 ||= new THREE.Matrix4()).multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    let cur = this.main;
+    if (taa) {
+      pj.copy(this.pj0); cam.projectionMatrixInverse.copy(pj).invert(); const q = this.uA, a = this.past[this.pastN], b = this.past[(this.pastN ^= 1)]; q.uInv.value.copy(PV).invert(); q.uPrev.value.copy(this.hasPv ? this.pv : PV); q.uNear.value = L.nearCut;
+      // 손은 카메라에, 차 안은 차에 붙어 움직인다
+      if (L.rig) { q.uNp.value.copy(this.hasRig ? this.rig : L.rig).multiply(TM.copy(L.rig).invert()).premultiply(this.hasPv ? this.pv : PV); this.rig.copy(L.rig); this.hasRig = true; } else { q.uNp.value.copy(PV); this.hasRig = false; }
+      q.tC.value = cur.texture; q.tH.value = this.hasPast ? a.texture : cur.texture; q.uMix.value = this.hasPast ? 0.09 : 1; go(this.qA, b); this.hasPast = true; cur = b;
+    } else this.hasPast = false;
     if (!this.lite && L.blur > 0.01 && this.hasPv) { const q = this.uM; q.tC.value = cur.texture; q.uPrev.value.copy(this.pv); q.uInv.value.copy(PV).invert(); q.uK.value = L.blur * Math.min(2, 0.0167 / Math.max(dt, 0.004)); q.uNear.value = L.nearCut; go(this.qM, this.work); cur = this.work; }
     this.pv.copy(PV); this.hasPv = true;
     if (!this.lite && L.dof > 0.02) { const q = this.uF, to = cur === this.work ? this.work2 : this.work; q.tC.value = cur.texture; q.uFoc.value = L.focus; q.uAp.value = L.dof * this.main.height / 1080; q.uMax.value = Math.min(16, L.dof * 1.1) * this.main.height / 1080; q.uNr.value = L.near; go(this.qB, to); cur = to; }

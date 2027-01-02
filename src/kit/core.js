@@ -65,7 +65,7 @@ void beamSum(vec3 P,vec3 N,vec3 V,float rough,vec3 dc,vec3 sc,inout vec3 dif,ino
 /** 가까운 등불 여덟 개의 빛을 더한다 */
 void lampSum(vec3 P,vec3 N,vec3 V,float rough,vec3 dc,vec3 sc,inout vec3 dif,inout vec3 spe){
  if(uBeamK.x>.001)beamSum(P,N,V,rough,dc,sc,dif,spe);
- if(uCab>0.){float cb=uCab*smoothstep(1.7,.3,length(P-cameraPosition));dif+=dc*vec3(.62,.8,1.)*cb*(.45+.55*max(0.,dot(N,normalize(vec3(0.,.35,0.)+cameraPosition-P))));}
+ if(uCab>0.){float cb=uCab*smoothstep(2.3,.25,length(P-cameraPosition));dif+=dc*vec3(.62,.8,1.)*cb*(.45+.55*max(0.,dot(N,normalize(vec3(0.,.35,0.)+cameraPosition-P))));}
  vec2 g=(P.xz-uGrid.xy)/uGrid.z;if(g.x<0.||g.y<0.||g.x>=64.||g.y>=64.)return;ivec2 c=ivec2(g);
  for(int k=0;k<2;k++){vec4 id=texelFetch(tGrid,c+ivec2(k*64,0),0)*255.;for(int i=0;i<4;i++){int q=int(id[i]+.5)-1;if(q<0)return;
   vec4 a=texelFetch(tLamp,ivec2(q,0),0),b=texelFetch(tLamp,ivec2(q,1),0);vec3 L=a.xyz-P;float d2=dot(L,L),d=sqrt(d2);if(d>a.w)continue;L/=d;
@@ -125,12 +125,12 @@ export function kitMaterial({ uniforms2 = {}, bld = false, snow = 1, ...o }, { v
       .replace("#include <common>", `#include <common>\n${LK()}\n${common}\n${KIT}\n${TOP.on ? TOP.head : ""}\n${SNOW()}\n${fHead}`)
       .replace("#include <map_fragment>", `if(vW.y>uCut)discard;${TOP.on ? `if(topCut(vW,${bld ? 1 : 0}))discard;` : ""}sN=normalize(vGN);sR=.8;sAO=1.;sM=0.;sE=vec3(0.);\n${body}\n${snow ? `{float kS=snowAt(vW,normalize(vGN),${snow.toFixed(2)});if(kS>.002){snowOn(vW,normalize(vGN),kS,diffuseColor.rgb,sN,sR);sAO=mix(sAO,1.,kS*.7);sM*=1.-kS;sE*=1.-kS;}}` : ""}`)
       .replace("#include <color_fragment>", "")
-      .replace("#include <roughnessmap_fragment>", "float roughnessFactor=clamp(sR,.03,1.);")
+      .replace("#include <roughnessmap_fragment>", "vec3 kNx=dFdx(sN),kNy=dFdy(sN);float kR=clamp(sR+fwidth(sR)*.9,.03,1.),kV=min(.16,.3*(dot(kNx,kNx)+dot(kNy,kNy)));float roughnessFactor=pow(min(1.,kR*kR*kR*kR+kV),.25);")
       .replace("#include <metalnessmap_fragment>", "float metalnessFactor=sM;")
       .replace("#include <normal_fragment_maps>", "normal=normalize((viewMatrix*vec4(sN,0.)).xyz);")
       .replace("#include <emissivemap_fragment>", `totalEmissiveRadiance+=sE${TOP.on ? "*topOn(vW.xz)" : ""};if(uCaus>0.)totalEmissiveRadiance+=diffuseColor.rgb*wave(normalize(vGN));`)
       .replace("#include <lights_fragment_maps>", AMB)
-      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nlampSum(vW,sN,normalize(vW-cameraPosition),material.roughness,material.diffuseContribution,material.specularColorBlended,reflectedLight.directDiffuse,reflectedLight.directSpecular);" + (TOP.on ? "topLight(vW,sN,normalize(vW-cameraPosition),material.roughness,material.diffuseContribution,material.specularColorBlended,reflectedLight.directDiffuse,reflectedLight.directSpecular);" : ""))
+      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular=min(reflectedLight.directSpecular,vec3(7.));lampSum(vW,sN,normalize(vW-cameraPosition),material.roughness,material.diffuseContribution,material.specularColorBlended,reflectedLight.directDiffuse,reflectedLight.directSpecular);" + (TOP.on ? "topLight(vW,sN,normalize(vW-cameraPosition),material.roughness,material.diffuseContribution,material.specularColorBlended,reflectedLight.directDiffuse,reflectedLight.directSpecular);" : ""))
       .replace("#include <aomap_fragment>", "reflectedLight.indirectDiffuse*=sAO;reflectedLight.indirectSpecular*=sAO;reflectedLight.directDiffuse*=mix(1.,sAO,.5);")
       .replace("#include <opaque_fragment>", `${end}\n#include <opaque_fragment>\ngl_FragColor.rgb=fogged(gl_FragColor.rgb,vW);${TOP.on ? `gl_FragColor.rgb=topEnd(gl_FragColor.rgb,vW,${bld ? 1 : 0});` : ""}`);
   };
