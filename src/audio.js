@@ -108,6 +108,14 @@ export class Sound {
   horn() { const c = this.ctx; if (!c) return; const t = c.currentTime; for (const f of [392, 494]) { const o = c.createOscillator(), v = c.createGain(), l = c.createBiquadFilter(); o.type = "sawtooth"; o.frequency.value = f; l.type = "lowpass"; l.frequency.value = 1700; v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(0.07, t + 0.02); v.gain.setValueAtTime(0.07, t + 0.32); v.gain.linearRampToValueAtTime(0.0001, t + 0.42); o.connect(l).connect(v); v.connect(this.out); v.connect(this.rev); o.start(t); o.stop(t + 0.45); } }
   rustle() { this.burst(1800 + Math.random() * 2600, 0.07 + Math.random() * 0.1, 0.05 + Math.random() * 0.05, "bandpass", 0.8); if (Math.random() < 0.35) this.burst(300 + Math.random() * 300, 0.06, 0.09, "lowpass"); }
   gulp() { this.burst(260, 0.1, 0.14, "lowpass", 3); } munch() { this.burst(1400 + Math.random() * 900, 0.07, 0.07, "bandpass", 1.2); }
+  /** 손에 든 것에서 나는 소리 */
+  hiss(f, dur, g, type = "highpass") { const c = this.ctx; if (!c) return; const n = Math.ceil(dur / 0.06); for (let i = 0; i < n; i++) setTimeout(() => this.burst(f * (0.9 + Math.random() * 0.2), 0.14, g * Math.sin(((i + 1) / (n + 1)) * Math.PI), type, 0.7), i * 60); }
+  canPop() { this.burst(2400, 0.03, 0.3, "bandpass", 2); setTimeout(() => this.burst(700, 0.06, 0.18, "bandpass", 2), 45); setTimeout(() => this.hiss(5200, 0.5, 0.05), 40); }
+  capTwist() { for (let i = 0; i < 4; i++) setTimeout(() => this.burst(2800 + i * 260, 0.022, 0.1, "bandpass", 4), i * 32); }
+  pour(sec) { for (let i = 0; i < sec / 0.085; i++) setTimeout(() => this.burst(420 + i * 34 + Math.random() * 160, 0.075, 0.07, "bandpass", 7), i * 85); }
+  slurp() { for (let i = 0; i < 7; i++) setTimeout(() => this.burst(1100 + i * 190, 0.09, 0.05, "bandpass", 2.4), i * 62); }
+  spark() { this.burst(4200, 0.03, 0.2, "highpass"); setTimeout(() => this.burst(1700, 0.05, 0.16, "bandpass", 1.6), 26); }
+  breath(out) { this.hiss(out ? 1100 : 2300, out ? 0.9 : 0.5, out ? 0.03 : 0.018, "bandpass"); }
   click() { this.burst(2600, 0.025, 0.12, "bandpass", 3); }
   /** 라디오 잡음. 방송이 나오는 동안만 작게 깔린다. */
   static(on) { const c = this.ctx; if (!c) return; if (!this.fuzz) { if (!on) return; const s = c.createBufferSource(), f = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.noise; s.loop = true; f.type = "bandpass"; f.frequency.value = 2100; f.Q.value = 0.6; a.gain.value = 0; s.connect(f).connect(a).connect(this.out); s.start(); this.fuzz = a; } if (on) this.burst(2600, 0.16, 0.08, "bandpass", 0.8); this.fuzz.gain.setTargetAtTime(on ? 0.011 : 0, c.currentTime, 0.15); }

@@ -18,6 +18,7 @@ import { clamp, hash, rng, lerp } from "./util.js";
 import { buildUI } from "./ui.js";
 import { opts, onOpts } from "./opts.js";
 import { Body } from "./body.js";
+import { Puffs } from "./puffs.js";
 import { Car, openCar, carName } from "./drive.js";
 import { GONE } from "./kit/car.js";
 import { Tale, TAPES } from "./tale.js";
@@ -63,7 +64,24 @@ let room = null, panel = null, shooting = false, npc = null, cat = null, talk = 
 const keys = new Set();
 /** 지금 몰거나 세워 둔 내 차, 운전 중인지, 뒤지는 중인 일 */
 let car = null, driving = false, digging = null, shift = null;
-const body = new Body();
+const body = new Body(), puffs = new Puffs(); let drunk = 0, emberT = 0;
+const MV = new THREE.Vector3(), up = (x, y, z) => MV.set(x, y, z).applyQuaternion(cam.quaternion);
+/** 먹고 마시고 피우는 동안 나는 소리와 김, 연기 */
+body.on = (n, v) => {
+  if (n === "bite" || n === "chew" || n === "last") sound.munch(); else if (n === "gulp") sound.gulp(); else if (n === "pop") { sound.canPop(); const p = body.held.R?.getWorldPosition(new THREE.Vector3()); if (p) for (let i = 0; i < 5; i++) puffs.add(p, { x: (Math.random() - 0.5) * 0.25, y: 0.35 + Math.random() * 0.2, z: (Math.random() - 0.5) * 0.25 }, { s: 0.008, to: 0.05, life: 0.5, a: 0.3, up: -0.5 }); }
+  else if (n === "twist") sound.capTwist(); else if (n === "cap") { sound.burst(1900, 0.05, 0.2, "bandpass", 3); body.held.R?.traverse(o => { if (o.userData.cap) o.visible = false; }); } else if (n === "glass") sound.burst(3100, 0.05, 0.08, "bandpass", 8); else if (n === "pour") sound.pour(1.35);
+  else if (n === "slurp") sound.slurp(); else if (n === "blow") { sound.breath(1); const d = up(0, -0.25, -1).clone(); for (let i = 0; i < 4; i++) puffs.add(cam.position.clone().addScaledVector(d, 0.3), { x: d.x * 0.7, y: 0.12, z: d.z * 0.7 }, { s: 0.03, to: 0.16, life: 0.9, a: 0.12, late: i * 0.08 }); }
+  else if (n === "steam") puffs.add(v, { x: (Math.random() - 0.5) * 0.06, y: 0.14, z: (Math.random() - 0.5) * 0.06 }, { s: 0.022, to: 0.1, life: 1.5, a: 0.13, up: 0.1, drag: 0.8 });
+  else if (n === "spark") sound.spark(); else if (n === "exhale") body.exhale(puffs, cam, v); else if (n === "stub") sound.burst(600, 0.12, 0.08, "lowpass"); else if (n === "ah" || n === "kyah") sound.breath(1);
+  else if (n === "ash") { const p = body.ember(new THREE.Vector3()); if (p) for (let i = 0; i < 4; i++) puffs.add(p, { x: (Math.random() - 0.5) * 0.1, y: -0.2, z: (Math.random() - 0.5) * 0.1 }, { s: 0.003, to: 0.006, life: 0.9, a: 0.8, up: -2.5, drag: 0.5, col: [0.5, 0.49, 0.47] }); }
+};
+/** 담배 연기, 술기운 */
+function vices(dt) {
+  const s = body.smoke; if (s) { const w = !panel && !talk && keys.has("KeyQ"); if (w && !s.want) sound.breath(0); s.want = w; if ((emberT -= dt) < 0) { emberT = 0.055; const p = body.ember(new THREE.Vector3()); if (p) puffs.add(p, { x: me.vx * 0.3, y: 0.11, z: me.vz * 0.3 }, { s: 0.004, to: 0.075, life: 2.1, a: 0.15 + s.glow * 0.12, up: 0.06, drag: 0.55, col: [0.86, 0.91, 1.04] }); } }
+  if (body.flame) { const l = body.held.L?.children[0].userData.flame; if (l) { l.getWorldPosition(K.uBeam.value); K.uBeamD.value.set(0, 1, 0); K.uBeamR.value.set(0, 0, 0); K.uBeamK.value.set(0.16 + Math.random() * 0.03, -1.2, 1.6, 0); } }
+  drunk = Math.max(0, drunk - dt / 170); const L = stage.post.look; L.drunk += (Math.min(1.3, drunk) - L.drunk) * Math.min(1, dt * 0.8); if (L.drunk < 0.004) L.drunk = 0;
+  if (L.drunk && !driving && !panel && !talk) { const v = Math.hypot(me.vx, me.vz); me.yaw += Math.sin(T * 0.83) * 0.05 * L.drunk * dt * (0.5 + v); cam.rotation.z += Math.sin(T * 0.7) * 0.02 * L.drunk; cam.rotation.x += Math.sin(T * 0.47 + 1) * 0.01 * L.drunk; }
+}
 const looted = b => (S.looted[b] ||= []);
 
 const fresh = p => ({
@@ -187,7 +205,8 @@ function parkMine() {
 function dropCar() { if (!car) return; if (driving) { driving = false; sound.engine(false); } car.drop(); car = null; }
 async function getIn(a) {
   if (driving) return; if (a.kind === "car" && !openCar(a.id)) { body.play("pick"); sound.locked(); return ui.toast("잠겨 있다. 안쪽에 방향제만 흔들린다."); }
-  me.bike = false; glide(); sound.carDoor(); if (a.kind === "car") { const old = car; car = Car.from(scene, world, a); if (old) { if (old.rider) car.rider = old.rider; old.rider = null; } } car.enter(); car.lights = U.uNight.value > 0.3; driving = true; shooting = false; ui.finder(false); car.lights = U.uNight.value > 0.3; setTimeout(() => driving && sound.ignite(), 380);
+  if (drunk > 0.12) return ui.toast("술을 마셨다. 깰 때까지 운전대는 잡지 않는다.");
+  body.stub(); me.bike = false; glide(); sound.carDoor(); if (a.kind === "car") { const old = car; car = Car.from(scene, world, a); if (old) { if (old.rider) car.rider = old.rider; old.rider = null; } } car.enter(); car.lights = U.uNight.value > 0.3; driving = true; shooting = false; ui.finder(false); car.lights = U.uNight.value > 0.3; setTimeout(() => driving && sound.ignite(), 380);
   me.vx = me.vz = 0; save(); tip("drive", "<kbd>W</kbd><kbd>S</kbd> 가고 서기 · <kbd>A</kbd><kbd>D</kbd> 꺾기 · <kbd>Space</kbd> 손 브레이크 · <kbd>L</kbd> 전조등 · <kbd>V</kbd> 차 밖에서 보기");
 }
 function getOut() {
@@ -369,7 +388,7 @@ async function interact() {
     case "exit": return leave();
     case "stop": phen.callBus(a); ui.toast("멀리서 불빛이 하나 다가옵니다."); return;
     case "board": case "train": return travel(a.kind);
-    case "bike": me.bike = true; ui.toast("<kbd>R</kbd>을 누르면 자전거에서 내립니다."); return;
+    case "bike": if (drunk > 0.12) return ui.toast("술을 마셨다. 자전거도 깬 다음에 타자."); body.stub(); me.bike = true; ui.toast("<kbd>R</kbd>을 누르면 자전거에서 내립니다."); return;
     case "vending": {
       if (S.tips[`v-${a.id}-${S.day}`]) return ui.toast("“오늘은 품절입니다.” 자판기가 말했다.");
       S.tips[`v-${a.id}-${S.day}`] = 1;
@@ -601,14 +620,22 @@ ui.onClose(close);
 function openPause() { ui.pause({ out: () => { save(); location.reload(); } }); open("pause"); }
 document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement && !panel && (mode === "street" || mode === "room") && document.hasFocus() && !shooting) openPause(); });
 /** 먹고 마시고 손에 쥐는 모습 */
-function use(k, it) {
-  const how = it.full && !["banana", "sikhye", "tea"].includes(k) ? "eat" : it.full || k === "coffee" ? "drink" : "rub"; if (driving) return sound.pick(); body.play(how, k); if (how === "rub") { for (const t of [350, 650, 950, 1250]) setTimeout(() => sound.rustle(), t); return; } for (const t of how === "eat" ? [780, 980, 1480, 1700] : [1000, 1250, 1500]) setTimeout(() => (how === "eat" ? sound.munch() : sound.gulp()), t);
+/** 먹고 마시고 피우는 동작을 물건에 맞게 고른다 */
+const HOW = { ramen: "ramen", coffee: "can", sikhye: "can", beer: "can", soju: "soju", tea: "drink", banana: "drink", cig: "light" };
+async function use(k, it) {
+  const how = HOW[k] || (it.full ? "eat" : "rub"); if (driving && ["ramen", "rub", "light"].includes(how)) return sound.pick();
+  if (how === "rub") for (const t of [350, 650, 950, 1250]) setTimeout(() => sound.rustle(), t);
+  if (how === "light") tip("smoke", "<kbd>Q</kbd>를 누르고 있으면 빨아들이고, 떼면 내뿜습니다. <kbd>X</kbd> 끄기");
+  await body.play(how, k); if (it.drunk) { drunk = Math.min(1.6, drunk + it.drunk); if (drunk > 0.3) tip("drunk", "술기운은 몇 분 지나면 가십니다."); }
 }
 const book = () => { ui.album(PHENOMENA, S, ITEMS, tale.book(), { tape: n => { close(); radio(TAPES[n], `테이프 ${n}, 한미영`); }, quit: () => { tale.quit(); book(); }, pin: () => { const q = tale.q; q.pin = q.pin === "main" ? "side" : "main"; tale.t = 0; book(); } }); open("album"); };
 function openBag(sel) {
   ui.bag(S, ITEMS, {
     use(i) {
       const k = S.bag[i], it = ITEMS[k];
+      if (it.drunk && (driving || me.bike)) { close(); return ui.toast("운전 중에는 마시지 않는다."); }
+      if (k === "cig" && (room || me.bike)) { close(); return ui.toast(room ? "안에서는 피우지 않는다." : "자전거에서 내린 다음에 피우자."); }
+      if (it.cups) { const q = (S.left ||= {}), n = (q[k] ?? it.cups) - 1; if (n > 0) { q[k] = n; S.bag.splice(i + 1, 0, k); } else delete q[k]; }
       S.full = Math.min(100, S.full + (it.full || 0)); S.warm = Math.min(100, S.warm + (it.warm || 0)); S.rest = Math.min(100, S.rest + (it.rest || 0));
       if (it.fuel) { if (!car || Math.hypot(car.x - me.x, car.z - me.z) > 7) return ui.toast("내 차 옆에서 써야 한다."); S.bag.splice(i, 1); close(); return refuel(it.fuel, "기름통을 비웠다."); }
       S.bag.splice(i, 1); close(); save(); use(k, it);
@@ -631,6 +658,7 @@ addEventListener("keydown", e => {
   if (e.code === "Space") { if (shooting) shoot(); else if (!driving && !me.bike && body.jump()) sound.rustle(); }
   if (e.code === "KeyC" && !driving) body.crouch = !body.crouch;
   if (e.code === "KeyL") { sound.click(); if (driving) car.lights = !car.lights; else body.light = !body.light; }
+  if (e.code === "KeyX" && body.smoking) body.stub();
   if (e.code === "KeyH") { if (driving) sound.horn(); else if (!me.bike) body.play("wave"); }
   if (e.code === "KeyV" && driving) { car.far = !car.far; glide(); }
   if (e.code === "KeyT" && mode === "street") { if (!driving) ui.toast(car ? "차에 타면 다른 동네로 갈 수 있다." : "차가 있으면 다른 동네로 갈 수 있다."); else if (Math.abs(car.v) > 2.5) ui.toast("먼저 차를 세워야 한다.", 1800); else driveAway(); }
@@ -782,7 +810,7 @@ function step(dt, real) {
   const fov = shooting ? 40 : facing && !driving ? 42 : driving ? 64 + Math.min(8, Math.abs(car.v) * 0.3) : me.bike ? 70 : 62 + body.run * 4;
   if (Math.abs(cam.fov - fov) > 0.1) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 8); cam.updateProjectionMatrix(); }
   const eye = (me.bike ? 1.75 : me.eye) + (room?.wet ? -0.1 : 0);
-  if (driving) car.view(cam, dt, T, { clock: S ? clock(S.hour) : "", night: U.uNight.value > 0.4, goal: navTo, street: ui.street });
+  if (driving) car.view(cam, dt, T, { clock: S ? clock(S.hour) : "", night: U.uNight.value > 0.4, goal: navTo, street: ui.street, oneHand: !!body.act || body.smoking });
   else {
     const amp = me.bike ? 0 : 0.022 + body.run * 0.03; cam.position.set(me.x + Math.cos(me.yaw) * Math.sin(me.bob * 2.2) * amp * 0.5, eye + body.lift + Math.sin(me.bob * 4.4) * amp, me.z - Math.sin(me.yaw) * Math.sin(me.bob * 2.2) * amp * 0.5);
     cam.rotation.set(me.pitch - body.dip * 0.25, me.yaw, Math.sin(me.bob * 2.2) * (0.003 + body.run * 0.006) - (me.bike ? (lean += (clamp((me.yaw - yaw0) / Math.max(dt, 0.004), -2, 2) * 0.05 - lean) * Math.min(1, dt * 4)) : (lean = 0)));
@@ -799,9 +827,9 @@ const P3 = new THREE.Vector3();
 /** 손과 숨, 갈 곳 표시, 손전등 */
 function hand(dt) {
   const v = Math.hypot(me.vx, me.vz), on = (mode === "street" || mode === "room") && !shooting && !cam.userData.bare; if (body.g.parent !== view) view.add(body.g); tw += ((me.bike ? turn * 0.12 : 0) - tw) * Math.min(1, dt * 6);
-  body.update(dt, T, { v, run: held("ShiftLeft", "ShiftRight"), bob: me.bob, mode: driving ? "drive" : me.bike ? "bike" : "walk", turn: tw, cam, land: () => sound.foot(mode === "room" ? "tile" : wet) }); body.g.visible = on && !driving; if (body.low > 0.02 && (driving || me.bike)) body.crouch = false;
-  body.puff(scene, dt, T, { on: mode === "street" && !driving && !shooting && !facing && (S.hour < 9 || S.hour > 18.5), cam, v });
-  if (!(driving ? car.beam() : body.beam(cam, body.light && mode !== "busy"))) K.uBeamK.value.x = 0;
+  body.update(dt, T, { v, run: held("ShiftLeft", "ShiftRight"), bob: me.bob, mode: driving ? "drive" : me.bike ? "bike" : "walk", turn: tw, cam, land: () => sound.foot(mode === "room" ? "tile" : wet) }); body.g.visible = on && !(driving && car.far); if (body.low > 0.02 && (driving || me.bike)) body.crouch = false;
+  if (puffs.o.parent !== view) view.add(puffs.o); body.puff(puffs, dt, { on: mode === "street" && !driving && !shooting && !facing && (S.hour < 9 || S.hour > 18.5), cam, v });
+  if (!(driving ? car.beam() : body.beam(cam, body.light && mode !== "busy"))) K.uBeamK.value.x = 0; vices(dt); puffs.update(dt, T, cam);
   if ((navT -= dt) < 0) { navT = 0.3; const g = mode === "street" ? tale.goal() : null; navTo = g && !g.none ? g : null; }
   if (!navTo || mode !== "street" || shooting || panel || talk) ui.mark(null); else { const d = Math.hypot(navTo.x - me.x, navTo.z - me.z); if (d < 5) ui.mark(null); else { P3.set(navTo.x, Math.min(9, 1.9 + d * 0.016), navTo.z); cam.updateMatrixWorld(); P3.project(cam); let x = P3.x, y = P3.y, edge = false; if (P3.z > 1) { x = -x; y = -1; const k = Math.max(Math.abs(x), 0.001); x = (x / k) * Math.max(Math.abs(x), 0.93); } if (Math.abs(x) > 0.93 || y < -0.8 || y > 0.86) { edge = true; x = clamp(x, -0.93, 0.93); y = clamp(y, -0.2, 0.5); } ui.mark({ x: x / 2 + 0.5, y: 0.5 - y / 2, d, edge }); } }
 }
@@ -817,9 +845,19 @@ function draw() {
   const n = U.uNight.value;
   fx.uExp.value = inside ? room.exp : lerp(1.22, 1.55, n);
   fx.uSat.value = 1 - dim * 0.6; fx.uVig.value = 0.3 + dim * 0.9;
-  stage.render(view, cam, T); U.uFollow.value = follow;
+  const P = stage.post, sl = inside ? room.sun.l : sun.l; P.light = { light: sl, dir: LD.copy(sl.position).sub(sl.target.position).normalize(), k: inside ? 0.25 : Math.min(0.55, sl.intensity * 0.16) };
+  P.f.uKey.value = inside ? -1.9 : lerp(-1.55, -3.05, U.uNight.value); lens(P.look, inside); stage.render(view, cam, T); U.uFollow.value = follow;
 }
 
+/** 초점, 움직임 번짐, 공기의 짙기를 그때그때 고른다 */
+const LD = new THREE.Vector3(); let lensT = 0;
+function lens(L, inside) {
+  const dt = Math.min(0.1, T - lensT), k = Math.min(1, dt * 4); lensT = T; let dof = 0, focus = L.focus, near = 0;
+  if (facing && !driving) { dof = 11; focus = Math.hypot(facing.eyes().x - cam.position.x, facing.eyes().z - cam.position.z); near = 0.4; } else if (shooting) { dof = 5; focus = 6; }
+  L.dof += (dof - L.dof) * k; if (dof) L.focus += (focus - L.focus) * (L.dof < 1 ? 1 : k); L.near = near;
+  L.blur = mode === "title" || opts.gfx === "low" ? 0 : driving ? (car.far ? 0 : 0.85) : 0.4; L.nearCut = driving ? 2.7 : 0.9;
+  L.air = inside ? (room.haze ? 0.02 : 0.008) : 0.02 + 0.012 * U.uNight.value;
+}
 let titleYaw = 0, ready = false;
 async function boot() {
   resize();
@@ -853,4 +891,4 @@ boot.done = new Promise(r => { const t = setInterval(() => ready && (clearInterv
 boot();
 
 // 자동 시험에서 쓰는 통로
-window.__game = { body, tale, getIn, getOut, radio, get car() { return car; }, get driving() { return driving; }, get digging() { return digging; }, get talking() { return !!talk; }, set panelOff(v) { void v; close(); }, sound, cam, stage, scene, K, U, me, world, phen, ui, keys, step, get S() { return S; }, get mode() { return mode; }, get room() { return room; }, get target() { return target; }, interact, enter, leave, shoot, begin, PLACES, renderer, setHour(h, d) { S.hour = h; if (d != null) S.day = d; } };
+window.__game = { body, puffs, use, ITEMS, get drunk() { return drunk; }, set drunk(v) { drunk = v; }, get nowCar() { return car; }, tale, getIn, getOut, radio, get car() { return car; }, get driving() { return driving; }, get digging() { return digging; }, get talking() { return !!talk; }, set panelOff(v) { void v; close(); }, sound, cam, stage, scene, K, U, me, world, phen, ui, keys, step, get S() { return S; }, get mode() { return mode; }, get room() { return room; }, get target() { return target; }, interact, enter, leave, shoot, begin, PLACES, renderer, setHour(h, d) { S.hour = h; if (d != null) S.day = d; } };

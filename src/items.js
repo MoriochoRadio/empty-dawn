@@ -10,6 +10,9 @@ export const ITEMS = {
   sikhye: { name: "식혜", full: 8, rest: 12, note: "살얼음이 떠 있다." },
   coffee: { name: "따뜻한 캔커피", warm: 16, rest: 12, note: "손에 쥐고만 있어도 좋다." },
   tea: { name: "보리차", full: 4, warm: 10, note: "누가 막 끓여 둔 맛." },
+  beer: { name: "캔맥주", full: 6, rest: 10, drunk: 0.35, note: "얼음물에 담겨 있던 것처럼 차갑다. 마시면 운전은 못 한다." },
+  soju: { name: "소주", warm: 10, rest: 8, drunk: 0.6, cups: 3, note: "세 잔 나온다. 마시면 운전은 못 한다." },
+  cig: { name: "담배", rest: 4, cups: 5, note: "라이터가 같이 들어 있다. 다섯 개비 남았다." },
   hotpack: { name: "핫팩", warm: 36, note: "흔들면 금방 따뜻해진다." },
   blanket: { name: "담요", decor: true, cozy: 2, note: "섬유유연제 냄새가 난다." },
   lamp: { name: "스탠드", decor: true, cozy: 2, note: "노란 불이 들어온다." },
@@ -32,17 +35,17 @@ export const ITEMS = {
   weather: { name: "어제의 날씨", odd: true, note: "캔을 흔들면 안에서 비 오는 소리가 난다." },
 };
 const T = {
-  store: ["gimbap", "gimbap", "ramen", "bread", "banana", "coffee", "hotpack", "tuna", "receipt"],
-  mart: ["ramen", "tuna", "bread", "egg", "tea", "blanket", "hotpack", "plant", "receipt"],
+  store: ["gimbap", "gimbap", "ramen", "bread", "banana", "coffee", "hotpack", "tuna", "beer", "soju", "cig", "receipt"],
+  mart: ["ramen", "tuna", "bread", "egg", "tea", "blanket", "hotpack", "plant", "beer", "soju", "receipt"],
   dept: ["blanket", "lamp", "radio", "globe", "globe", "bread", "tea", "photo"],
   sauna: ["egg", "egg", "sikhye", "sikhye", "ramen", "blanket", "key"],
   home: ["ramen", "tea", "blanket", "lamp", "radio", "plant", "tuna", "letter", "photo"],
-  eat: ["ramen", "tea", "bread", "egg", "coffee", "receipt"],
+  eat: ["ramen", "tea", "bread", "egg", "coffee", "soju", "beer", "receipt"],
   office: ["coffee", "coffee", "bread", "lamp", "plant", "badge", "stove"],
   pharm: ["hotpack", "hotpack", "tea", "sikhye", "receipt"],
   school: ["banana", "bread", "globe", "letter", "photo", "stove"],
   subway: ["coffee", "ticket", "bread", "letter"],
-  car: ["gascan", "gascan", "hotpack", "blanket", "coffee", "banana", "tuna", "ticket", "photo", "radio", "tea"],
+  car: ["gascan", "gascan", "cig", "hotpack", "blanket", "coffee", "banana", "tuna", "ticket", "photo", "radio", "tea"],
   pool: ["shell", "shell", "sikhye"],
 };
 export const lootTable = t => T[t] || T.home;
