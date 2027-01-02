@@ -29,7 +29,7 @@ void main(){vec3 p=at(v);if(-p.z>90.){gl_FragColor=vec4(1.);return;}
  for(int i=0;i<14;i++){float f=(float(i)+j)/14.,t=float(i)*2.399963+j*6.283;vec2 u=v+vec2(cos(t)*uP[0][0]/uP[1][1],sin(t))*s*sqrt(f);
   vec3 q=at(u)-p;float l=length(q);o+=max(dot(q,n)/(l+.05)-.14-.004*-p.z,0.)*smoothstep(R*1.5,R*.2,l);}
  float cs=0.;if(uCs>.01&&-p.z<26.){float nl=dot(n,uLd);if(nl>.04){float Lc=.10+.016*-p.z;vec3 st=uLd*Lc/9.,q=p+n*(.006-.0016*p.z)+st*j;
-  for(int i=0;i<9;i++){vec4 c=uP*vec4(q,1.);vec2 u=c.xy/c.w*.5+.5;if(u.x<0.||u.x>1.||u.y<0.||u.y>1.)break;float dz=at(u).z-q.z;if(dz>.004-.0008*p.z&&dz<.07+.012*-p.z){cs=1.-float(i)/11.;break;}q+=st;}
+  for(int i=0;i<9;i++){vec4 c=uP*vec4(q,1.);vec2 u=c.xy/c.w*.5+.5;if(u.x<0.||u.x>1.||u.y<0.||u.y>1.)break;vec3 hp=at(u);float dz=hp.z-q.z;if(dz>.004-.0008*p.z&&dot(hp-p,n)>.008-.0022*p.z&&dz<.07+.012*-p.z){cs=1.-float(i)/11.;break;}q+=st;}
   cs*=uCs*smoothstep(.04,.25,nl)*smoothstep(26.,16.,-p.z);}}
  gl_FragColor=vec4(clamp(1.-o*.13,0.,1.),1.-cs,1.,1.);}`);
     const blur = d => pass({ ...P, tA: V(null), uD: V(d) }, `${depth}uniform sampler2D tA;uniform vec2 uD;
@@ -71,15 +71,15 @@ void main(){vec3 c=texture2D(tC,v).rgb;float d=texture2D(tD,v).r;vec3 p=at(v);if
  float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),n=1.;for(int i=0;i<8;i++){vec2 u=v+m*((float(i)+j)/8.-.5);if(-at(u).z<uNear)continue;c+=min(texture2D(tC,u).rgb,vec3(12.));n+=1.;}gl_FragColor=vec4(c/n,1.);}`);
     // 시간 누적 안티에일리어싱: 매 화면 반 픽셀씩 흔들어 그린 것을 겹친다
     this.past = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, half)); this.pastN = 0; this.hasPast = false; this.tick = 0; this.rig = new THREE.Matrix4(); this.hasRig = false;
-    this.uA = { ...P, tC: V(null), tH: V(null), uPrev: V(new THREE.Matrix4()), uInv: V(new THREE.Matrix4()), uNp: V(new THREE.Matrix4()), uNear: V(1), uMix: V(0.1) };
-    this.qA = pass(this.uA, `${depth}uniform sampler2D tC,tH;uniform mat4 uPrev,uInv,uNp;uniform float uNear,uMix;
+    this.uA = { ...P, tC: V(null), tH: V(null), uPrev: V(new THREE.Matrix4()), uInv: V(new THREE.Matrix4()), uNp: V(new THREE.Matrix4()), uNear: V(1), uMix: V(0.1), uRc: V(new THREE.Vector4(0, 0, 0, 0)) };
+    this.qA = pass(this.uA, `${depth}uniform sampler2D tC,tH;uniform mat4 uPrev,uInv,uNp;uniform float uNear,uMix;uniform vec4 uRc;
 vec3 ty(vec3 c){c/=1.+max(c.r,max(c.g,c.b));return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
 vec3 fy(vec3 y){vec3 c=max(vec3(y.x+y.y-y.z,y.x+y.z,y.x-y.y-y.z),0.);return c/max(1.-max(c.r,max(c.g,c.b)),.004);}
 vec3 hist(vec2 u){vec2 s=1./uPx,p=u*s,c=floor(p-.5)+.5,f=p-c,w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f),w=w1+w2,a=(c-1.)*uPx,b=(c+2.)*uPx,m=(c+w2/w)*uPx;
  vec4 r=vec4(texture2D(tH,vec2(m.x,a.y)).rgb,1.)*(w.x*w0.y)+vec4(texture2D(tH,vec2(a.x,m.y)).rgb,1.)*(w0.x*w.y)+vec4(texture2D(tH,m).rgb,1.)*(w.x*w.y)+vec4(texture2D(tH,vec2(b.x,m.y)).rgb,1.)*(w3.x*w.y)+vec4(texture2D(tH,vec2(m.x,b.y)).rgb,1.)*(w.x*w3.y);return max(r.rgb/r.a,0.);}
 void main(){vec3 c=ty(texture2D(tC,v).rgb),lo=c,hi=c,m1=c,m2=c*c;float d=texture2D(tD,v).r;vec2 q=v;
  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){if(x==0&&y==0)continue;vec2 o=v+vec2(float(x),float(y))*uPx;vec3 s=ty(texture2D(tC,o).rgb);lo=min(lo,s);hi=max(hi,s);m1+=s;m2+=s*s;float e=texture2D(tD,o).r;if(e<d){d=e;q=o;}}
- vec4 k=uI*vec4(q*2.-1.,d*2.-1.,1.);float z=-k.z/k.w;vec4 w=uInv*vec4(q*2.-1.,d*2.-1.,1.);w=vec4(w.xyz/w.w,1.);vec4 o=z<uNear?uNp*w:uPrev*w;vec2 mv=q-(o.xy/o.w*.5+.5),u=v-mv;
+ vec4 k=uI*vec4(q*2.-1.,d*2.-1.,1.);float z=-k.z/k.w;vec4 w=uInv*vec4(q*2.-1.,d*2.-1.,1.);w=vec4(w.xyz/w.w,1.);vec4 o=z<uNear||(uRc.w>0.&&w.y>.13&&distance(w.xyz,uRc.xyz)<uRc.w)?uNp*w:uPrev*w;vec2 mv=q-(o.xy/o.w*.5+.5),u=v-mv;
  if(u.x<0.||u.y<0.||u.x>1.||u.y>1.||o.w<=0.){gl_FragColor=vec4(fy(c),1.);return;}
  m1/=9.;vec3 sd=sqrt(max(m2/9.-m1*m1,0.))*1.3;lo=max(lo,m1-sd);hi=min(hi,m1+sd);vec3 h=ty(hist(u)),ce=(lo+hi)*.5,ex=(hi-lo)*.5+1e-4,dl=h-ce,au=abs(dl/ex);float mm=max(au.x,max(au.y,au.z));if(mm>1.)h=ce+dl/mm;
  float sp=length(mv/uPx),a=mix(uMix,.2,clamp(sp*.06,0.,1.));gl_FragColor=vec4(fy(mix(h,c,a)),1.);}`);
@@ -113,7 +113,7 @@ void main(){vec2 u=v;if(uHurt>0.){float b=floor(v.y*(18.+30.*h(vec2(uT,3.))));u.
  float ev=clamp((uKey-texture2D(tE,vec2(.5)).r)*.34,-.55,.5)*uAd;
  c*=uExp*exp(ev)*(1.-uVig*dot(d,d)*2.);
  c=agx(c);
- c=pow(c,vec3(2.2));c=c*uGain+uLift*(1.-c);float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,uSat);c=max(c,0.);
+ c=pow(c,vec3(2.2));c=c*uGain+uLift*(1.-c);float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,uSat);c*=mix(vec3(.955,.995,1.05),vec3(1.03,1.005,.955),smoothstep(.02,.45,l));c=max(c,0.);
  c=mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));c=(c-.5)*uCon+.5;
  float g=h(gl_FragCoord.xy+fract(uT*7.13)*917.)+h(gl_FragCoord.xy+fract(uT*3.7)*331.)-1.;c+=g*uGrain*(1.-.55*l);
  c=mix(c,vec3(.93,.93,.89),uHurt*.45);if(uDbg>.5)c=vec3(ao);
@@ -137,7 +137,7 @@ void main(){vec2 u=v;if(uHurt>0.){float b=floor(v.y*(18.+30.*h(vec2(uT,3.))));u.
     { const a = this.eye[this.eyeN], b = this.eye[(this.eyeN ^= 1)]; this.uE.tP.value = a.texture; this.uE.uK.value = this.eyed ? 1 - Math.exp(-dt * 1.5) : 1; this.eyed = true; go(this.qE, b); this.f.tE.value = b.texture; this.f.uAd.value = L.adapt; }
     let cur = this.main;
     if (taa) {
-      pj.copy(this.pj0); cam.projectionMatrixInverse.copy(pj).invert(); const q = this.uA, a = this.past[this.pastN], b = this.past[(this.pastN ^= 1)]; q.uInv.value.copy(PV).invert(); q.uPrev.value.copy(this.hasPv ? this.pv : PV); q.uNear.value = L.nearCut;
+      pj.copy(this.pj0); cam.projectionMatrixInverse.copy(pj).invert(); const q = this.uA, a = this.past[this.pastN], b = this.past[(this.pastN ^= 1)]; q.uInv.value.copy(PV).invert(); q.uPrev.value.copy(this.hasPv ? this.pv : PV); q.uNear.value = L.far ? 0 : L.nearCut; q.uRc.value.set(0, 0.7, 0, 0); if (L.far) { q.uRc.value.x = L.rig.elements[12]; q.uRc.value.z = L.rig.elements[14]; q.uRc.value.w = L.far; }
       // 손은 카메라에, 차 안은 차에 붙어 움직인다
       if (L.rig) { q.uNp.value.copy(this.hasRig ? this.rig : L.rig).multiply(TM.copy(L.rig).invert()).premultiply(this.hasPv ? this.pv : PV); this.rig.copy(L.rig); this.hasRig = true; } else { q.uNp.value.copy(PV); this.hasRig = false; }
       q.tC.value = cur.texture; q.tH.value = this.hasPast ? a.texture : cur.texture; q.uMix.value = this.hasPast ? 0.09 : 1; go(this.qA, b); this.hasPast = true; cur = b;

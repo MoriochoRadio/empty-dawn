@@ -25,7 +25,8 @@ export function setSky(hour, moon2 = 0) {
   U.uTop.value.lerpColors(a[1], b[1], t);
   U.uHor.value.lerpColors(a[2], b[2], t);
   U.uAmb.value = lerp(a[3], b[3], t);
-  U.uDens.value = lerp(a[4], b[4], t);
+  // 한낮에는 안개가 걷힌다
+  noon.v = smooth(6.8, 10, h) * (1 - smooth(16.2, 18.2, h)); U.uDens.value = lerp(a[4], b[4], t) * (1 - 0.38 * noon.v);
   U.uNight.value = h < 12 ? 1 - smooth(4.6, 6.3, h) : smooth(17.9, 19.8, h);
   // 해는 동쪽(+x)에서 떠서 남쪽(+z)을 지나 서쪽으로 진다.
   const s = ((h - 6) / 12.6) * Math.PI;
@@ -35,6 +36,8 @@ export function setSky(hour, moon2 = 0) {
   U.uMoon2.value = moon2;
   U.uHour.value = h;
 }
+/** 한낮의 세기 0~1 */
+export const noon = { v: 0 };
 export const clock = h => {
   const t = ((h % 24) + 24) % 24, H = Math.floor(t), M = Math.floor((t - H) * 60);
   return `${H < 5 || H >= 23 ? (H < 5 ? "새벽" : "밤") : H < 12 ? "아침" : H < 18 ? "낮" : "저녁"} ${H % 12 || 12}:${String(M).padStart(2, "0")}`;

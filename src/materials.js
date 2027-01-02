@@ -267,7 +267,7 @@ void main(){
 );
 
 /** 등불의 번짐. 화면 쪽을 보는 둥근 점 */
-export const glowMat = new THREE.ShaderMaterial({
+const glowOf = low => new THREE.ShaderMaterial({
   uniforms: U,
   transparent: true,
   depthWrite: false,
@@ -277,10 +277,13 @@ void main(){vec4 w=modelMatrix*vec4(position,1.);vec4 m=viewMatrix*w;float d=-m.
  float f=mix(1.,1.-smoothstep(16.,34.,length(w.xz-uPlayer.xz)),uFollow);
  float bl=aData.y>.93?(.4+.6*step(.2,fract(sin(floor(uTime*8.)*12.98+aData.y*78.)*437.))):1.;
  vC=color;vA=uNight*f*bl*exp(-d*.006);
- gl_Position=projectionMatrix*m;gl_PointSize=min(aData.x*620./max(d,1.),420.);}`,
+ gl_Position=projectionMatrix*m;gl_PointSize=min(aData.x*620./max(d,1.),420.);${low ? "vec4 k=projectionMatrix*vec4(m.xy,m.z+min(d*.4,6.),1.);gl_Position.z=k.z/k.w*gl_Position.w;" : ""}}`,
   fragmentShader: `varying vec3 vC;varying float vA;void main(){float r=length(gl_PointCoord-.5)*2.;
  float a=pow(max(1.-r,0.),2.6)*.55+smoothstep(.13,.05,r)*.9;gl_FragColor=vec4(vC*a*vA,1.);}`,
 });
+export const glowMat = glowOf(false);
+/** 물 위에 뜬 불빛. 수면에 아래쪽이 잘리지 않게 앞으로 당겨 그린다 */
+export const glowLow = glowOf(true);
 
 const skyOf = depthTest => new THREE.ShaderMaterial({
   uniforms: U,

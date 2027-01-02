@@ -6,7 +6,7 @@ import { groundMat } from "./kit/ground.js";
 import { K } from "./kit/core.js";
 import { World, TYPE_NAME } from "./world.js";
 import { U } from "./materials.js";
-import { makeSky, setSky, clock } from "./sky.js";
+import { makeSky, setSky, clock, noon } from "./sky.js";
 import { makeInterior, decorate } from "./interior.js";
 import { Phenomena, catMesh, warmPeople } from "./phenomena.js";
 import { Walk } from "./walk.js";
@@ -865,11 +865,11 @@ function draw() {
     U.uFollow.value = 0; U.uDens.value = room.haze ? room.haze[1] : 0.0004; if (room.haze) U.uHor.value.set(room.haze[0]);
     inLamps.use(); if (roomHour < -1 || room.dirty) { room.dirty = false; inLamps.set(room.lamps, 0, 0); room.sun.l.shadow.needsUpdate = true; }
     if (Math.abs(S.hour - roomHour) > (room.shafts ? 0.35 : 99)) { const first = roomHour < -1; roomHour = S.hour; room.light2(S.hour); if (first || room.shafts) room.bake(renderer, inScene); }
-  } else { world.lamps.use(); moonUp += ((active.shadow && S ? 1 : 0) - moonUp) * 0.02; sunNow(sun, me.x, me.z, moonUp, phen.shDir); stage.env.update(scene, U.uHour.value + U.uMoon2.value); scene.environmentIntensity = lerp(1.75, 1.7, U.uNight.value); }
+  } else { world.lamps.use(); moonUp += ((active.shadow && S ? 1 : 0) - moonUp) * 0.02; sunNow(sun, me.x, me.z, moonUp, phen.shDir); stage.env.update(scene, U.uHour.value + U.uMoon2.value); scene.environmentIntensity = lerp(1.3 - 0.22 * noon.v, 1.7, U.uNight.value); }
   K.uLampK.value = inside ? 1 : U.uNight.value;
   const n = U.uNight.value;
   fx.uExp.value = inside ? room.exp : lerp(1.22, 1.55, n);
-  fx.uSat.value = 1 - dim * 0.6; fx.uVig.value = 0.3 + dim * 0.9;
+  fx.uSat.value = 1 - dim * 0.6; fx.uVig.value = 0.3 + dim * 0.9; fx.uCon.value = inside ? 1.06 : 1.06 + 0.07 * noon.v;
   const P = stage.post, sl = inside ? room.sun.l : sun.l; P.light = { light: sl, dir: LD.copy(sl.position).sub(sl.target.position).normalize(), k: inside ? 0.25 : Math.min(0.55, sl.intensity * 0.16) };
   P.f.uKey.value = inside ? -1.9 : lerp(-1.55, -3.05, U.uNight.value); lens(P.look, inside); stage.render(view, cam, T); U.uFollow.value = follow;
 }
@@ -881,8 +881,8 @@ function lens(L, inside) {
   const dt = Math.min(0.1, T - lensT), k = Math.min(1, dt * 4); lensT = T; let dof = 0, focus = L.focus, near = 0;
   if (facing && !driving) { dof = 11; focus = Math.hypot(facing.eyes().x - cam.position.x, facing.eyes().z - cam.position.z); near = 0.4; } else if (shooting) { dof = 5; focus = 6; }
   L.dof += (dof - L.dof) * k; if (dof) L.focus += (focus - L.focus) * (L.dof < 1 ? 1 : k); L.near = near;
-  L.blur = mode === "title" || opts.gfx === "low" ? 0 : driving ? (car.far ? 0 : 0.85) : 0.4; L.nearCut = driving ? 2.7 : 0.9; L.rig = driving && !car.far ? rigM.makeRotationY(car.h).setPosition(car.x, 0, car.z) : null;
-  L.air = inside ? (room.haze ? 0.02 : 0.008) : 0.02 + 0.012 * U.uNight.value;
+  L.blur = mode === "title" || opts.gfx === "low" ? 0 : driving ? (car.far ? 0 : 0.85) : 0.4; L.nearCut = driving ? 2.7 : 0.9; L.far = driving && car.far ? car.s.half + 0.35 : 0; L.rig = driving ? rigM.makeRotationY(car.h).setPosition(car.x, 0, car.z) : null;
+  L.air = inside ? (room.haze ? 0.02 : 0.008) : 0.016 + 0.016 * U.uNight.value - 0.0105 * noon.v;
 }
 let titleYaw = 0, ready = false;
 async function boot() {

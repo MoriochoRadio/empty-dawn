@@ -63,5 +63,5 @@ const A = new THREE.Vector3(), C2 = new THREE.Vector3(), C = new THREE.Color(), 
 export function sunNow(sun, x, z, bright = 0, along) {
   sun.span(bright > 0.3 ? 34 : 62);
   const n = U.uNight.value, day = 1 - n; A.copy(n > 0.5 ? U.uMoon.value : U.uSun.value); if (A.y < 0.16) A.y = 0.16; if (along && bright > 0.01) A.lerp(C2.set(along[0], 0.95, along[1]), Math.min(1, bright * 1.5)); A.normalize(); sun.aim(A, x, z);
-  if (n > 0.5) { sun.l.color.set("#a9cfe6"); sun.l.intensity = (1.7 + bright * 5) * (n - 0.5) * 2; } else { C.set("#ffc48a"); D.set("#fff1dc"); sun.l.color.copy(C).lerp(D, Math.min(1, A.y * 1.6)); sun.l.intensity = 5.4 * (day - 0.5) * 2; }
+  if (n > 0.5) { sun.l.color.set("#a9cfe6"); sun.l.intensity = (1.7 + bright * 5) * (n - 0.5) * 2; } else { C.set("#ffc48a"); D.set("#fff1dc"); sun.l.color.copy(C).lerp(D, Math.min(1, A.y * 1.6)); sun.l.intensity = 7.8 * (day - 0.5) * 2; }
 }

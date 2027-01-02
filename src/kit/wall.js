@@ -81,6 +81,7 @@ vec3 room(vec2 p,vec3 r,float ww,float fh,float D,float kind,float s,float lit){
     }
     ge=in3*warm*on*(kind>1.5&&kind<2.5?1.5:1.25);gc=in3*.10+vec3(.004,.007,.008);
     float wv=(vnoise(vU*vec2(1.7,1.1)+seed*40.)-.5)*.035;wN=normalize(kNn+T*wv+up*(vnoise(vU*1.3+7.)-.5)*.03);wA=1.;
+    {vec2 pn=vec2(h21(vec2(cs*3.+step((R.x+R.z)*.5,pp.x),c.y)+seed*13.)-.5,h21(vec2(c.y,cs)+seed*29.)-.5);vec3 gn=normalize(kNn+T*(pn.x*.05+wv*.8)+up*(pn.y*.035+(vnoise(vU*1.3+7.)-.5)*.02)),rf=reflect(V,gn);float ct=max(dot(-V,gn),0.),fz=mix(.14,.27,step(.5,kind)*step(kind,1.1))+.9*pow(1.-ct,5.);fz*=(1.-.45*on)*nearK*.6+.4;vec3 sr=street(vW,rf,1.);ge=ge*(1.-fz)+sr*fz;gc*=1.-fz;}
     if(gf&&q<.6&&q2>.5){vec2 t=vec2(mod(vU.x,ww*2.)-ww*.5,pp.y-1.45);float b=box2(t,vec4(-.3,-.42,.3,.42),aa);vec3 pc=mix(vec3(.8,.78,.7),vec3(.72,.18,.1),step(.1,t.y)*step(t.y,.3));gc=mix(gc,pc*.7,b);ge*=1.-b*.8;}
     // 낮은 층 창살
     if(style<.5&&!gf&&c.y<1.5&&fract(seed*31.)<.6){float gb=max(bar(fract(p.x/.13)*.13-.065,.009,aa.x),bar(mod(p.y-R.y,.55)-.02,.012,aa.y))*box2(p,R,aa);frame=max(frame,gb);}

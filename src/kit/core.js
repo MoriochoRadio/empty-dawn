@@ -97,6 +97,17 @@ vec3 mirror(vec3 n,float r){
  float d=length(vW-cameraPosition),s=r*.12*(1.+4./max(d,1.));vec3 c=vec3(0.);float w=0.;
  for(int i=-3;i<=3;i++){float k=exp(-float(i*i)*.16);c+=min(textureLod(tMirror,uv+vec2(0.,float(i)*s*.3),r*5.).rgb,vec3(6.))*k;w+=k;}
  return c/w;}
+/** 유리와 차 도장에 비치는 거리: 하늘, 구름, 건너편 건물과 켜진 창. P 는 자리, R 은 튕긴 시선 */
+vec3 street(vec3 P,vec3 R,float fine){
+ float h=max(length(R.xz),.001);vec2 a=R.xz/h;float y=max(R.y,0.);vec3 sky=mix(skyHor(R),uTop,smoothstep(0.,.6,y));
+ vec2 q=R.xz/(y+.16);float cl=vnoise(q*1.1+uTime*.004)*.6+vnoise(q*2.7+5.)*.3+vnoise(q*6.3)*.1;sky=mix(sky,mix(uHor,uSunCol,.35)*(1.15-.9*uNight),smoothstep(.48,.78,cl)*.55*smoothstep(.02,.2,y));
+ float W=17.,s=atan(a.y,a.x)*W*1.5+dot(P.xz,vec2(-a.y,a.x)),Y=P.y+R.y/h*W;float b=floor(s/13.),k=h11(b*.37+3.1),H=7.+21.*k*k+6.*h11(b*.71);
+ float sf=mix(1.6,.3,fine),in1=smoothstep(sf,-sf,Y-H);if(in1<=0.)return sky;
+ vec3 am=(uHor*.42+uTop*.3)*uAmb+uSunCol*.10*(1.-uNight);vec3 wall=mix(vec3(.50,.48,.43),vec3(.36,.24,.19),step(.72,h11(b*.53)))*am*(.75+.4*k);
+ vec2 g=vec2(s/2.6,Y/3.1),c=floor(g),f=fract(g);float aw=clamp(fwidth(s)*.5,.03,.5),win=smoothstep(.16-aw,.16+aw,f.x)*smoothstep(.84+aw,.84-aw,f.x)*smoothstep(.28,.34,f.y)*smoothstep(.84,.78,f.y);
+ vec3 gl=mix(vec3(.05,.06,.065)*am*1.5,vec3(1.,.72,.42)*.55,uNight*step(.86,h21(c+b*7.)));wall=mix(wall,gl,mix(.42,win,fine)*step(0.,Y));
+ if(Y<0.)wall=vec3(.11,.11,.105)*am*1.2;float e=smoothstep(.03,.0,min(fract(s/13.),1.-fract(s/13.)));wall*=1.-.5*e*fine;
+ return mix(sky,mix(wall,skyHor(R),.22),in1);}
 /** 물결에 꺾인 빛 */
 float ripple(vec2 u){vec2 p=mod(u*6.2832,6.2832)-250.,i=p;float c=1.,T=uTime*.45;for(int n=0;n<4;n++){float t=T*(1.-3.5/float(n+1));i=p+vec2(cos(t-i.x)+sin(t+i.y),sin(t-i.y)+cos(t+i.x));c+=1./length(vec2(p.x/(sin(i.x+t)/.005),p.y/(cos(i.y+t)/.005)));}c=1.17-pow(c/4.,1.4);return min(pow(abs(c),8.),1.6);}
 vec3 wave(vec3 n){float up=smoothstep(uMirrorY+4.6,uMirrorY,vW.y),dn=step(vW.y,uMirrorY);vec2 u=abs(n.y)>.6?vW.xz:vec2(dot(vW.xz,vec2(n.z,-n.x)),vW.y*.8);return vec3(.75,1.,.92)*uCaus*(dn*ripple(vW.xz*.16+vW.y*.05)*.9+(1.-dn)*ripple(u*.11)*(.10+.32*up*up));}

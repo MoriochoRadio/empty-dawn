@@ -52,7 +52,9 @@ function make(CARS, detail) {
 export const carMat = kitMaterial({}, {
   vHead: "attribute vec3 aL;attribute vec2 aP;attribute vec4 iTint;attribute float iKind;varying vec3 vL;flat varying vec4 vT;flat varying float vKd;varying vec2 vP;varying vec3 vLN;varying vec3 vVL;",
   vBody: "vL=aL;vP=aP;vT=iTint;vKd=iKind;vLN=normal;\n#ifdef USE_INSTANCING\n{mat4 mI=modelMatrix*instanceMatrix;vVL=transpose(mat3(mI))*((mI*vec4(position,1.)).xyz-cameraPosition);}\n#else\nvVL=vec3(0.,0.,1.);\n#endif\n",
-  fHead: `uniform sampler2D tLed;varying vec3 vL;flat varying vec4 vT;flat varying float vKd;varying vec2 vP;varying vec3 vLN;varying vec3 vVL;
+  fHead: `uniform sampler2D tLed,tPlate;varying vec3 vL;flat varying vec4 vT;flat varying float vKd;varying vec2 vP;varying vec3 vLN;varying vec3 vVL;
+/** 번호판. q: 판 가운데에서 잰 자리(m), h: 반 크기 */
+vec3 plate(vec2 q,vec2 h,float s,vec3 bg,vec2 dx,vec2 dy){vec2 u=q/h*.5+.5,k=vec2(.5,.125);float n=floor(s*15.99);vec2 o=vec2(mod(n,2.),floor(n*.5));return bg*textureGrad(tPlate,(o+clamp(vec2(u.x,u.y),.01,.99))*k,dx/h*.5*k,dy/h*.5*k).rgb;}
 float seam(float d,float w){return 1.-smoothstep(.0045,.0045+w,abs(d));}float rbx(vec2 p,vec2 c,vec2 h,float r){vec2 q=abs(p-c)-h+r;return length(max(q,0.))+min(max(q.x,q.y),0.)-r;}
 // 버스 안: 좌석, 손잡이 봉, 천장 등을 창 너머로 실제로 따라가 본다.
 float bx3(vec3 p,vec3 b,float r){vec3 q=abs(p)-b+r;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.)-r;}
@@ -74,7 +76,7 @@ vec3 busIn(vec3 p,vec3 d){vec3 lo=vec3(-4.45,.74,-1.09),hi=vec3(4.45,2.56,1.09);
   body: /* glsl */ `
  vec3 kNn=normalize(vGN);float part=floor(vP.x+.5),x=vL.x,y=vL.y,z=abs(vL.z),aw=max(fwidth(x)+fwidth(y),.002);vec3 nl=normalize(vLN);bool side=abs(nl.z)>.62;float sd=fract(vT.w);
  vec3 paint=vT.rgb;vec3 c=paint;float r=.22;float glassy=0.;vec3 em=vec3(0.);
- float dustN=vnoise(vW.xz*3.+vW.y*2.)*.6+vnoise(vW.xz*17.+vW.y*9.)*.4;
+ vec2 dq=side?vec2(x,y*1.3+vL.z):abs(nl.x)>.6?vec2(vL.z,y*1.3+x):vL.xz;dq+=vT.w*3.7;float dustN=vnoise(dq*2.7)*.55+vnoise(dq*9.)*.3+vnoise(dq*31.)*.15;vec2 pz=vec2(vL.z,y),pdx=dFdx(pz),pdy=dFdy(pz);float pm=nl.x>0.?-1.:1.;
  float F=vKd<.5?-2.3:vKd<1.5?-2.25:-1.78,Rr=vKd<.5?2.35:vKd<1.5?2.3:1.8,W0=vKd<.5?-1.38:vKd<1.5?-1.38:-1.13,W1=vKd<.5?1.42:vKd<1.5?1.4:1.18,wr=vKd<.5?.325:vKd<1.5?.36:.28,by=vKd<.5?.94:vKd<1.5?1.1:.97;
  if(part<.5){
   if(side){float d0=seam(x+.66,aw)+seam(x-.34,aw)+seam(x-1.18+.1*smoothstep(.5,1.,y),aw);c*=1.-.8*min(d0,1.)*step(.32,y);c*=1.-.7*seam(y-.33,aw)*step(W0+.4,x)*step(x,W1-.4);
@@ -86,7 +88,7 @@ vec3 busIn(vec3 p,vec3 d){vec3 lo=vec3(-4.45,.74,-1.09),hi=vec3(4.45,2.56,1.09);
   float fr=step(x,F+.55)*step(nl.x,-.12),bk=step(Rr-.5,x)*step(.12,nl.x);
   if(fr>.5){float hl=rbx(vec2(z,y),vec2(.62,by-.27),vec2(.19,.055),.04);c=mix(c,vec3(.55,.6,.62),smoothstep(aw,-aw,hl));if(hl<0.)r=.06;float gr=rbx(vec2(z,y),vec2(0.,by-.3),vec2(.36,.05),.03);c=mix(c,vec3(.012)+.05*step(.6,fract(y*38.)),smoothstep(aw,-aw,gr));float lo=rbx(vec2(z,y),vec2(0.,.36),vec2(.55,.05),.03);c=mix(c,vec3(.012),smoothstep(aw,-aw,lo));em+=vec3(1.,.93,.8)*smoothstep(.0,-.03,hl)*step(.94,sd)*4.;}
   if(bk>.5){float tl=rbx(vec2(z,y),vec2(.66,by-.2),vec2(.17,.065),.03);c=mix(c,vec3(.22,.006,.008),smoothstep(aw,-aw,tl));if(tl<0.)r=.08;em+=vec3(1.,.05,.03)*smoothstep(.0,-.02,tl)*(step(.94,sd)*1.6+step(.985,sd)*5.+.02);c*=1.-.75*seam(y-by+.02,aw);}
-  if(max(fr,bk)>.5){float pl=rbx(vec2(vL.z,y),vec2(0.,.5+.06*bk),vec2(.26,.055),.01);if(pl<0.){float tx=step(.5,h21(floor(vec2(vL.z*52.,y*40.))+sd*77.))*step(abs(vL.z),.21)*step(abs(y-.5-.06*bk),.034);c=mix(vec3(.72,.73,.7),vec3(.03),tx);r=.5;}
+  if(max(fr,bk)>.5){float pl=rbx(vec2(vL.z,y),vec2(0.,.5+.06*bk),vec2(.26,.055),.01);if(pl<0.){c=plate(vec2(vL.z*pm,y-.5-.06*bk),vec2(.26,.055),sd,vec3(.78,.79,.77),pdx*vec2(pm,1.),pdy*vec2(pm,1.));r=.5;}
    float bl=rbx(vec2(z,y),vec2(.8,by-.36),vec2(.05,.03),.02);em+=vec3(1.,.42,.04)*smoothstep(.02,-.01,bl)*step(.88,sd)*step(sd,.94)*step(.5,fract(uTime*.8+sd*50.))*6.;}
   if(nl.y>.6&&x<-.9){c*=1.-.8*seam(x+1.16-.1*z,aw);c*=1.-.6*seam(z-.68,aw)*step(F+.3,x);}
  }else if(part<1.5){
@@ -101,7 +103,7 @@ vec3 busIn(vec3 p,vec3 d){vec3 lo=vec3(-4.45,.74,-1.09),hi=vec3(4.45,2.56,1.09);
  else if(part<3.5){c=mix(paint,vec3(.012),step(.5,nl.x));if(nl.x>.5)r=.05;}
  else if(part<4.5){ // 트럭 운전석
   if(side){float g=smoothstep(aw,-aw,rbx(vec2(x,y),vec2(-1.62,1.45),vec2(.38,.25),.07));glassy=g;c=mix(c,vec3(.012,.016,.017),g);c*=1.-.8*min(seam(x+1.16,aw)+seam(x+2.06,aw)+seam(y-.62,aw)*step(x,-1.16)*step(-2.06,x),1.);float wd=length(vec2(x+1.86,y-.32));c=mix(c,vec3(.006),1.-smoothstep(.38,.38+aw,wd));}
-  else if(nl.x<-.3){float g=smoothstep(aw,-aw,rbx(vec2(vL.z,y),vec2(0.,1.5),vec2(.74,.3),.08));glassy=g;c=mix(c,vec3(.012,.016,.017),g);float hl=rbx(vec2(z,y),vec2(.62,.86),vec2(.15,.08),.03);c=mix(c,vec3(.55,.6,.62),smoothstep(aw,-aw,hl));if(hl<0.)r=.07;float gr=rbx(vec2(z,y),vec2(0.,.9),vec2(.36,.04),.02);c=mix(c,vec3(.015),smoothstep(aw,-aw,gr));if(y<.62)c=mix(c,vec3(.03),.85);float pl=rbx(vec2(vL.z,y),vec2(0.,.56),vec2(.24,.05),.01);if(pl<0.)c=vec3(.7);}
+  else if(nl.x<-.3){float g=smoothstep(aw,-aw,rbx(vec2(vL.z,y),vec2(0.,1.5),vec2(.74,.3),.08));glassy=g;c=mix(c,vec3(.012,.016,.017),g);float hl=rbx(vec2(z,y),vec2(.62,.86),vec2(.15,.08),.03);c=mix(c,vec3(.55,.6,.62),smoothstep(aw,-aw,hl));if(hl<0.)r=.07;float gr=rbx(vec2(z,y),vec2(0.,.9),vec2(.36,.04),.02);c=mix(c,vec3(.015),smoothstep(aw,-aw,gr));if(y<.62)c=mix(c,vec3(.03),.85);float pl=rbx(vec2(vL.z,y),vec2(0.,.56),vec2(.24,.05),.01);if(pl<0.)c=plate(vec2(vL.z,y-.56),vec2(.24,.05),sd,vec3(.78,.79,.77),pdx,pdy);}
   if(glassy>.5)r=.05;
  }else if(part<5.5){c=mix(paint*.9,vec3(.18,.13,.09)*(.6+.8*vnoise(vec2(x*2.,vL.z*26.))),step(.6,nl.y)*step(z,.8)*step(y,.85));r=.6;if(side)c*=1.-.6*step(.93,fract(x*1.6));}
  else if(part<6.5){c=vec3(.02);r=.8;}
@@ -113,18 +115,25 @@ vec3 busIn(vec3 p,vec3 d){vec3 lo=vec3(-4.45,.74,-1.09),hi=vec3(4.45,2.56,1.09);
    if(g>.01){vec3 inn=busIn(vec3(vL.x,y,vL.z*.94),normalize(vVL));c=mix(c,vec3(.015),g);em+=inn*g*1.15;}{float dl=x<-2.?x+3.68:x;float dh=x<-2.?.44:.5;float fr=smoothstep(.0,-.02,abs(dl)-dh)*door,ed=max(max(smoothstep(.055,.045,abs(dl)),smoothstep(.055,.045,dh-abs(dl))),max(smoothstep(.07,.06,y-.44),smoothstep(.07,.06,2.36-y)))*fr;c=mix(c,vec3(.03,.034,.034),ed);em*=1.-ed;glassy*=1.-ed;}for(int i=0;i<2;i++){float wd=length(vec2(x-(i==0?-2.9:2.5),y-.45));c=mix(c,vec3(.006),1.-smoothstep(.53,.53+aw,wd));}}
   else if(nl.x<-.3){float g=smoothstep(aw,-aw,rbx(vec2(vL.z,y),vec2(0.,1.62),vec2(1.02,.56),.12));glassy=g;c=mix(c,vec3(.015),g);if(g>.01)em+=busIn(vec3(-4.43,y,vL.z*.94),normalize(vVL))*g;float led=smoothstep(aw,-aw,rbx(vec2(vL.z,y),vec2(0.,2.42),vec2(.82,.13),.02));vec2 lp=vec2(vL.z*30.,(y-2.42)*30.);float tx=step(.45,textureLod(tLed,vec2((floor(lp.x*1.95)+48.)/96.+.002,1.-(8.-floor(lp.y*1.95)+.5)/32.),0.).a);lp*=1.95;c=mix(c,vec3(.01),led);em+=vec3(1.,.5,.08)*led*tx*2.4*smoothstep(.5,.2,length(fract(lp)-.5));float hl=rbx(vec2(z,y),vec2(.86,.72),vec2(.17,.09),.05);em+=vec3(1.,.95,.85)*smoothstep(.0,-.05,hl)*7.;}
   else if(nl.x>.3){float g=smoothstep(aw,-aw,rbx(vec2(vL.z,y),vec2(0.,1.8),vec2(.9,.36),.1));c=mix(c,vec3(.015),g);glassy=g;if(g>.01)em+=busIn(vec3(4.43,y,vL.z*.94),normalize(vVL))*g;float tl=rbx(vec2(z,y),vec2(.95,.95),vec2(.07,.2),.03);em+=vec3(1.,.04,.02)*smoothstep(0.,-.03,tl)*2.;}
-  if(abs(nl.x)>.3){float ln=max(seam(y-.66,aw),seam(z-1.0,aw)*step(y,1.02));c*=1.-.7*ln;float pl=rbx(vec2(vL.z,y),vec2(0.,.54),vec2(.27,.06),.012);if(pl<0.){float tx=step(.5,h21(floor(vec2(vL.z*50.,y*38.))+31.))*step(abs(vL.z),.21)*step(abs(y-.54),.036);c=mix(vec3(.62,.42,.03),vec3(.02),tx);r=.5;}
+  if(abs(nl.x)>.3){float ln=max(seam(y-.66,aw),seam(z-1.0,aw)*step(y,1.02));c*=1.-.7*ln;float pl=rbx(vec2(vL.z,y),vec2(0.,.54),vec2(.27,.06),.012);if(pl<0.){c=plate(vec2(vL.z*pm,y-.54),vec2(.27,.06),.4,vec3(.70,.47,.03),pdx*vec2(pm,1.),pdy*vec2(pm,1.));r=.5;}
    if(nl.x>0.){float gv=smoothstep(aw,-aw,rbx(vec2(vL.z,y),vec2(0.,.88),vec2(.62,.13),.03));c=mix(c,vec3(.02)+.05*step(.5,fract(y*34.)),gv);float ld=smoothstep(aw,-aw,rbx(vec2(vL.z,y),vec2(-.52,2.36),vec2(.36,.1),.02));vec2 lp=vec2(-vL.z*58.,(y-2.36)*58.);float tx=step(.45,textureLod(tLed,vec2((floor(lp.x)-6.)/96.+.002,1.-(24.-floor(lp.y)+.5)/32.),0.).a);c=mix(c,vec3(.01),ld);em+=vec3(1.,.5,.08)*ld*tx*2.4*smoothstep(.5,.2,length(fract(lp)-.5));}
    else{for(int i=0;i<2;i++){vec2 w0=vec2(i==0?-.55:.35,1.1),wd=normalize(vec2(.92,.34));vec2 wp=vec2(vL.z,y)-w0;float k=clamp(dot(wp,wd),0.,.62);float wl=length(wp-wd*k);c=mix(c,vec3(.01),smoothstep(.016+aw,.016,wl));em*=1.-smoothstep(.016+aw,.016,wl);}}}
   if(glassy>.5)r=.06;}
  // 오래 세워 둔 차에 앉은 먼지
  float du=(kNn.y>.35?.5:.12+.45*smoothstep(.7,.2,y))*(.45+.9*dustN)*(part>6.5?.25:part>1.5&&part<2.5?.3:1.)*(glassy>.5?.55:1.);c=mix(c,vec3(.17,.155,.13),clamp(du*.5,0.,.62));r=mix(r,.85,clamp(du*(glassy>.5?.7:1.)-uWet*.6,0.,.9));
- diffuseColor.rgb=c;sR=r;sE=em*mix(.45,1.,uNight);sAO=mix(.45,1.,smoothstep(.1,.55,y));`,
+ diffuseColor.rgb=c;sR=r;sE=em*mix(.45,1.,uNight);if(r<.5){vec3 kV=normalize(vW-cameraPosition),rN=dot(sN,kV)>0.?-sN:sN,rf=reflect(kV,rN);float fz=(glassy>.5?.10:.055)+.85*pow(1.-max(dot(-kV,rN),0.),5.);fz*=1.-clamp(du*1.1,0.,.75);sE+=street(vW,rf,0.)*fz;diffuseColor.rgb*=1.-fz;}sAO=mix(.45,1.,smoothstep(.1,.55,y));`,
 });
 function led() {
   const c = document.createElement("canvas"); c.width = 96; c.height = 32; const g = c.getContext("2d", { willReadFrequently: true }); g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
   const t = new THREE.CanvasTexture(c); t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; const draw = () => { g.clearRect(0, 0, 96, 32); g.font = '700 14px "Gothic A1","Malgun Gothic",sans-serif'; g.fillText("4", 9, 8.500); g.fillText("아무 데나", 55, 8.500, 66); g.fillText("새벽 4", 24, 24.500); g.fillText("빈 차", 72, 24.500); t.needsUpdate = true; }; draw(); document.fonts?.load('700 14px "Gothic A1"', "새벽아무데나빈차4").then(draw, () => {}); return t;
 }
+/** 번호판 열여섯 장. 쓰이지 않는 0으로 시작하는 번호만 적는다 */
+function plates() {
+  const c = document.createElement("canvas"); c.width = 1024; c.height = 512; const g = c.getContext("2d"), t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const L = "가나다라마거너더러머버서어저고노";
+  const draw = () => { g.fillStyle = "#fff"; g.fillRect(0, 0, 1024, 512); g.textAlign = "center"; g.textBaseline = "middle"; for (let i = 0; i < 16; i++) { const x = (i % 2) * 512 + 256, y = 512 - Math.floor(i / 2) * 64 - 32, n = (i * 7919 + 1237) % 10000; g.strokeStyle = "#555"; g.lineWidth = 2.5; g.strokeRect(x - 250, y - 27, 500, 54); g.fillStyle = "#16181a"; g.font = '700 56px "Gothic A1","Malgun Gothic",sans-serif'; g.fillText(`0${10 + ((i * 37) % 90)}${L[i]} ${String(n).padStart(4, "0")}`, x, y + 4, 440); } t.needsUpdate = true; };
+  draw(); document.fonts?.load('700 56px "Gothic A1"', L + "0123456789").then(draw, () => {}); return t;
+}
+K.tPlate = { value: plates() };
 K.tLed = { value: led() };
 const PAINT = ["#d9dcda", "#cfd3d2", "#14171a", "#22262b", "#6d7377", "#8f9598", "#1f3557", "#7a1f1b", "#b9b3a3", "#eceeec", "#394a3f"];
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), A = new THREE.Vector3(), O = new THREE.Vector3(1, 1, 1), C = new THREE.Color(), E = new THREE.Euler();

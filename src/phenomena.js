@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { Builder, hash, rgb, lerp, smooth } from "./util.js";
-import { U, common, glowMat } from "./materials.js";
+import { U, common, glowMat, glowLow } from "./materials.js";
 import { solidMat as propMat } from "./kit/core.js";
 import { person, catGeo, warm } from "./kit/people.js";
 import { LOOK as FOLK } from "./kit/folk.js";
@@ -125,7 +125,7 @@ export class Phenomena {
     const fg = new THREE.BufferGeometry(), fn = 90, fp = new Float32Array(fn * 3), fc = new Float32Array(fn * 3), fd = new Float32Array(fn * 2);
     for (let i = 0; i < fn; i++) { fc.set(i % 3 ? [0.45, 0.95, 0.85] : [1, 0.75, 0.4], i * 3); fd.set([0.75 + (i % 4) * 0.2, 0], i * 2); }
     fg.setAttribute("position", new THREE.BufferAttribute(fp, 3)); fg.setAttribute("color", new THREE.BufferAttribute(fc, 3)); fg.setAttribute("aData", new THREE.BufferAttribute(fd, 2));
-    this.fish = new THREE.Points(fg, glowMat); this.fish.frustumCulled = false; this.fish.renderOrder = 7; this.fish.visible = false; this.group.add(this.fish);
+    this.fish = new THREE.Points(fg, glowLow); this.fish.frustumCulled = false; this.fish.renderOrder = 7; this.fish.visible = false; this.group.add(this.fish);
     // 그림자
     this.shGroup = new THREE.Group(); this.shGroup.visible = false; const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }), WG = [];
     for (let f = 0; f < 16; f++) WG.push(walker((f % 8) / 8, f > 7));
